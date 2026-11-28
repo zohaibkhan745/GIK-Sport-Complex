@@ -128,7 +128,28 @@ go run ./cmd/migrate status
 
 ---
 
-### 2. Run the Go Backend
+### 2. Provision Local Development Accounts (No Pre-shared Passwords Needed)
+
+User accounts are intentionally not hardcoded into migrations. Each developer generates their own local accounts and sets their own passwords interactively using the built-in CLI:
+
+**Provision a Sports Director Account:**
+```powershell
+cd backend
+go run ./cmd/provision-dev-user --dev --preset director
+```
+*Prompts interactively for any password you choose, creating `director@example.test` with the `sports_director` administrative role.*
+
+**Provision a Student Account & Fund Test Wallet:**
+```powershell
+cd backend
+go run ./cmd/provision-dev-user --dev --preset student
+go run ./cmd/fund-dev-wallet --dev --preset student
+```
+*Creates `student@example.test` with the `student` role and adds test funds to their digital wallet for testing court slot bookings and gym passes.*
+
+---
+
+### 3. Run the Go Backend
 
 ```powershell
 cd backend
@@ -146,7 +167,7 @@ curl http://localhost:8081/api/ready
 
 ---
 
-### 3. Run the React Frontend
+### 4. Run the React Frontend
 
 Open a new terminal window, install dependencies, and start Vite:
 
