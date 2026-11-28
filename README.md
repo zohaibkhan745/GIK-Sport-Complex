@@ -195,7 +195,6 @@ The application will launch on:
 ### 🔐 Authentication & Session
 | Method | Endpoint | Description |
 |---|---|---|
-| `POST` | `/api/auth/register` | Register a new user account with role assignment. |
 | `POST` | `/api/auth/login` | Authenticate user via Argon2id verification; sets HttpOnly session cookie. |
 | `GET` | `/api/auth/me` | Retrieve the authenticated user profile and roles. |
 | `POST` | `/api/auth/logout` | Invalidate current session and clear session cookie. |
