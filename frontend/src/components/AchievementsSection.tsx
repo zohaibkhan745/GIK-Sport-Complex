@@ -67,11 +67,11 @@ export function AchievementsSection() {
       <div className="border-b border-[var(--color-border)] pb-3">
         <h2
           id="achievements-heading"
-          className="font-display text-xl font-bold tracking-tight text-[var(--color-navy)] sm:text-2xl"
+          className="font-display text-2xl font-bold tracking-tight text-[var(--color-navy)] sm:text-3xl"
         >
           Sports Achievements
         </h2>
-        <p className="mt-1 text-xs text-[var(--color-navy-soft)]">
+        <p className="mt-1.5 text-base text-[var(--color-navy-soft)]">
           Recent tournament victories, championship trophies, and campus athletic honors.
         </p>
       </div>
@@ -85,7 +85,7 @@ export function AchievementsSection() {
         >
           <div className="flex items-center gap-3">
             <span className="inline-block h-4 w-4 animate-spin rounded-full border-2 border-[var(--color-maroon)] border-t-transparent" />
-            <span className="text-xs font-medium text-[var(--color-navy-soft)]">
+            <span className="text-base font-medium text-[var(--color-navy-soft)]">
               Loading achievements...
             </span>
           </div>
@@ -98,12 +98,12 @@ export function AchievementsSection() {
           role="alert"
           className="rounded-xl border border-red-200 bg-red-50 p-6 text-center space-y-3"
         >
-          <p className="text-xs font-semibold text-red-800">{error}</p>
+          <p className="text-base font-semibold text-red-800">{error}</p>
           <div>
             <button
               type="button"
               onClick={loadAchievements}
-              className="px-3.5 py-1.5 rounded-md bg-[var(--color-maroon)] text-white text-xs font-semibold hover:bg-[var(--color-maroon-dark)] transition cursor-pointer"
+              className="px-5 py-2.5 rounded-xl bg-[var(--color-maroon)] text-white text-base font-semibold hover:bg-[var(--color-maroon-dark)] transition cursor-pointer"
             >
               Retry
             </button>
@@ -118,7 +118,7 @@ export function AchievementsSection() {
           aria-label="No achievements"
           className="rounded-xl border border-[var(--color-border)] bg-[var(--color-surface)] p-8 text-center"
         >
-          <p className="text-xs text-[var(--color-navy-soft)]">
+          <p className="text-base text-[var(--color-navy-soft)]">
             No sports achievements published yet. Recent match achievements will appear here.
           </p>
         </div>
@@ -142,7 +142,7 @@ export function AchievementsSection() {
                         <img
                           src={item.imageUrls![0]}
                           alt={item.title}
-                          className="h-48 w-full object-cover transition duration-300 hover:scale-105"
+                          className="h-56 w-full object-cover transition duration-300 hover:scale-105"
                           loading="lazy"
                           onError={(e) => {
                             (e.currentTarget.parentElement as HTMLElement).style.display = "none";
@@ -183,20 +183,20 @@ export function AchievementsSection() {
                 <div className="p-5 flex-1 flex flex-col justify-between">
                   <div>
                     <div className="flex items-center justify-between gap-2 mb-2">
-                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                      <span className="inline-flex items-center px-3 py-1 rounded-full text-sm font-semibold bg-amber-50 text-amber-800 border border-amber-200">
                         Achievement
                       </span>
                       <time
                         dateTime={item.publishedAt}
-                        className="text-[11px] text-[var(--color-navy-soft)] font-medium"
+                        className="text-sm text-[var(--color-navy-soft)] font-medium"
                       >
                         {formatContentDate(item.publishedAt)}
                       </time>
                     </div>
-                    <h3 className="font-display font-semibold text-base text-[var(--color-navy)] leading-snug">
+                    <h3 className="font-display font-semibold text-xl text-[var(--color-navy)] leading-snug">
                       {item.title}
                     </h3>
-                    <p className="mt-2 text-xs leading-relaxed text-[var(--color-navy-soft)] whitespace-pre-line">
+                    <p className="mt-2 text-base leading-relaxed text-[var(--color-navy-soft)] whitespace-pre-line">
                       {item.content}
                     </p>
                   </div>

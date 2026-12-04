@@ -252,7 +252,7 @@ export function AdminContent() {
                   type="button"
                   onClick={() => handleFilterChange("all")}
                   aria-pressed={filter === "all"}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-4 py-2.5 text-sm font-semibold rounded-md transition cursor-pointer ${
                     filter === "all"
                       ? "bg-[var(--color-maroon)] text-white shadow-sm"
                       : "text-[var(--color-navy-soft)] hover:bg-[var(--color-surface)] hover:text-[var(--color-navy)]"
@@ -264,7 +264,7 @@ export function AdminContent() {
                   type="button"
                   onClick={() => handleFilterChange("announcement")}
                   aria-pressed={filter === "announcement"}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-4 py-2.5 text-sm font-semibold rounded-md transition cursor-pointer ${
                     filter === "announcement"
                       ? "bg-[var(--color-maroon)] text-white shadow-sm"
                       : "text-[var(--color-navy-soft)] hover:bg-[var(--color-surface)] hover:text-[var(--color-navy)]"
@@ -276,7 +276,7 @@ export function AdminContent() {
                   type="button"
                   onClick={() => handleFilterChange("achievement")}
                   aria-pressed={filter === "achievement"}
-                  className={`px-3.5 py-1.5 text-xs font-semibold rounded-md transition cursor-pointer ${
+                  className={`px-4 py-2.5 text-sm font-semibold rounded-md transition cursor-pointer ${
                     filter === "achievement"
                       ? "bg-[var(--color-maroon)] text-white shadow-sm"
                       : "text-[var(--color-navy-soft)] hover:bg-[var(--color-surface)] hover:text-[var(--color-navy)]"

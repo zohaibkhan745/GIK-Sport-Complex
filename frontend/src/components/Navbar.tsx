@@ -65,21 +65,21 @@ export function Navbar() {
         </div>
       )}
 
-      <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-3">
-        <Link to="/" className="flex items-center gap-2.5">
-          <img src="/giki-logo.png" alt="GIKI crest" className="h-9 w-9 object-contain" />
-          <span className="font-display text-[15px] font-semibold tracking-wide text-[var(--color-navy)]">
+      <div className="mx-auto flex max-w-6xl items-center justify-between px-5 py-3 sm:px-6">
+        <Link to="/" className="flex min-w-0 items-center gap-3">
+          <img src="/giki-logo.png" alt="GIKI crest" className="h-11 w-11 shrink-0 object-contain sm:h-12 sm:w-12" />
+          <span className="font-display text-lg font-semibold leading-tight tracking-wide sm:text-xl text-[var(--color-navy)]">
             GIKI Sports Complex
           </span>
         </Link>
 
         {/* Desktop Navigation */}
-        <nav className="hidden items-center gap-6 md:flex">
+        <nav className="hidden items-center gap-4 xl:flex">
           {links.map((l) => (
             <a
               key={l.label}
               href={l.href}
-              className="text-sm text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
+              className="whitespace-nowrap text-base font-medium text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
             >
               {l.label}
             </a>
@@ -88,7 +88,7 @@ export function Navbar() {
           {canManageContent && (
             <Link
               to="/admin/content"
-              className="text-sm font-semibold text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
+              className="whitespace-nowrap text-base font-semibold text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
             >
               Manage content
             </Link>
@@ -97,7 +97,7 @@ export function Navbar() {
           {user && (
             <Link
               to="/wallet"
-              className="text-sm font-semibold text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
+              className="whitespace-nowrap text-base font-semibold text-[var(--color-navy-soft)] transition-colors hover:text-[var(--color-maroon)]"
             >
               My wallet
             </Link>
@@ -125,7 +125,7 @@ export function Navbar() {
               <button
                 onClick={handleLogout}
                 disabled={isLoggingOut}
-                className="rounded-md border border-[var(--color-border)] bg-white px-3 py-1.5 text-xs font-semibold text-[var(--color-navy)] transition hover:bg-[var(--color-surface)] hover:text-[var(--color-maroon)] focus-visible:outline-2 focus-visible:outline-[var(--color-gold)] disabled:opacity-50 cursor-pointer"
+                className="rounded-xl border border-[var(--color-border)] bg-white px-4 py-2 text-base font-semibold text-[var(--color-navy)] transition hover:bg-[var(--color-surface)] hover:text-[var(--color-maroon)] focus-visible:outline-2 focus-visible:outline-[var(--color-gold)] disabled:opacity-50 cursor-pointer"
               >
                 {isLoggingOut ? "Signing out..." : "Sign Out"}
               </button>
@@ -133,7 +133,7 @@ export function Navbar() {
           ) : (
             <Link
               to="/login"
-              className="rounded-md bg-[var(--color-maroon)] px-3.5 py-1.5 text-xs font-semibold text-white shadow-sm transition hover:bg-[var(--color-maroon-dark)] focus-visible:outline-2 focus-visible:outline-[var(--color-gold)]"
+              className="whitespace-nowrap rounded-xl bg-[var(--color-maroon)] px-5 py-2.5 text-base font-semibold text-white shadow-sm transition hover:bg-[var(--color-maroon-dark)] focus-visible:outline-2 focus-visible:outline-[var(--color-gold)]"
             >
               Sign In
             </Link>
@@ -142,24 +142,24 @@ export function Navbar() {
 
         {/* Mobile menu trigger */}
         <button
-          className="rounded-md p-2 text-[var(--color-navy)] md:hidden cursor-pointer"
+          className="shrink-0 rounded-lg p-2.5 text-[var(--color-navy)] xl:hidden cursor-pointer"
           onClick={() => setOpen((o) => !o)}
           aria-label={open ? "Close menu" : "Open menu"}
           aria-expanded={open}
         >
-          {open ? <X size={22} /> : <Menu size={22} />}
+          {open ? <X size={28} /> : <Menu size={28} />}
         </button>
       </div>
 
       {/* Mobile Navigation */}
       {open && (
-        <nav className="flex flex-col gap-1 border-t border-[var(--color-border)] px-6 py-3 md:hidden">
+        <nav className="flex flex-col gap-0.5 border-t border-[var(--color-border)] px-5 py-3 xl:hidden">
           {links.map((l) => (
             <a
               key={l.label}
               href={l.href}
               onClick={() => setOpen(false)}
-              className="py-2 text-sm text-[var(--color-navy-soft)]"
+              className="py-3 text-lg font-medium text-[var(--color-navy-soft)]"
             >
               {l.label}
             </a>
@@ -169,7 +169,7 @@ export function Navbar() {
             <Link
               to="/admin/content"
               onClick={() => setOpen(false)}
-              className="py-2 text-sm font-semibold text-[var(--color-navy-soft)] hover:text-[var(--color-maroon)]"
+              className="py-3 text-lg font-semibold text-[var(--color-navy-soft)] hover:text-[var(--color-maroon)]"
             >
               Manage content
             </Link>
@@ -179,7 +179,7 @@ export function Navbar() {
             <Link
               to="/wallet"
               onClick={() => setOpen(false)}
-              className="py-2 text-sm font-semibold text-[var(--color-navy-soft)] hover:text-[var(--color-maroon)]"
+              className="py-3 text-lg font-semibold text-[var(--color-navy-soft)] hover:text-[var(--color-maroon)]"
             >
               My wallet
             </Link>
@@ -209,7 +209,7 @@ export function Navbar() {
                     await handleLogout();
                   }}
                   disabled={isLoggingOut}
-                  className="text-left text-xs font-semibold text-[var(--color-maroon)] hover:underline"
+                  className="text-left text-lg font-semibold text-[var(--color-maroon)] hover:underline"
                 >
                   {isLoggingOut ? "Signing out..." : "Sign Out"}
                 </button>
@@ -218,7 +218,7 @@ export function Navbar() {
               <Link
                 to="/login"
                 onClick={() => setOpen(false)}
-                className="inline-block py-1 text-sm font-semibold text-[var(--color-maroon)]"
+                className="inline-block py-2 text-lg font-semibold text-[var(--color-maroon)]"
               >
                 Sign In
               </Link>

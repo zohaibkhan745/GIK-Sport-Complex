@@ -100,10 +100,26 @@ export interface LoginInput {
   password: string;
 }
 
+export interface RegisterInput {
+  email: string;
+  displayName: string;
+  password: string;
+}
+
 export const api = {
   // -- Authentication --------------------------------------------------------
   login: async (input: LoginInput, options?: RequestOptions): Promise<AuthUser> => {
     const raw = await request<unknown>("/auth/login", {
+      method: "POST",
+      body: JSON.stringify(input),
+      signal: options?.signal,
+    });
+    return parseAuthUser(raw);
+  },
+
+  // Creates a new student account. Does not start a session; call login() afterwards.
+  register: async (input: RegisterInput, options?: RequestOptions): Promise<AuthUser> => {
+    const raw = await request<unknown>("/auth/register", {
       method: "POST",
       body: JSON.stringify(input),
       signal: options?.signal,

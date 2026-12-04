@@ -246,7 +246,7 @@ export function CreateFacilityModal({
                 <button
                   type="button"
                   onClick={() => setIsCustomSlug(true)}
-                  className="text-[11px] font-medium text-[var(--color-maroon)] hover:underline cursor-pointer"
+                  className="text-xs font-medium text-[var(--color-maroon)] hover:underline cursor-pointer"
                 >
                   Edit manually
                 </button>
@@ -257,7 +257,7 @@ export function CreateFacilityModal({
                     setIsCustomSlug(false);
                     setSlug(slugifyText(name));
                   }}
-                  className="inline-flex items-center gap-1 text-[11px] font-medium text-[var(--color-navy-soft)] hover:text-[var(--color-navy)] cursor-pointer"
+                  className="inline-flex items-center gap-1 text-xs font-medium text-[var(--color-navy-soft)] hover:text-[var(--color-navy)] cursor-pointer"
                 >
                   <Sparkles size={11} /> Auto-generate
                 </button>
@@ -348,7 +348,7 @@ export function CreateFacilityModal({
                     htmlFor="create-facility-reserved-for-input"
                     className="block text-xs font-semibold text-[var(--color-navy)] uppercase tracking-wider"
                   >
-                    Reserved For <span className="text-gray-400 text-[10px] lowercase">(optional event / society name)</span>
+                    Reserved For <span className="text-gray-400 text-xs lowercase">(optional event / society name)</span>
                   </label>
                   <input
                     id="create-facility-reserved-for-input"
@@ -377,13 +377,13 @@ export function CreateFacilityModal({
                         : status === "maintenance"
                         ? "Maintenance Until"
                         : "Closed Until"}{" "}
-                      <span className="text-gray-400 text-[10px] lowercase">(optional auto-revert to active)</span>
+                      <span className="text-gray-400 text-xs lowercase">(optional auto-revert to active)</span>
                     </label>
                     {statusUntil && (
                       <button
                         type="button"
                         onClick={() => setStatusUntil("")}
-                        className="text-[10px] text-red-600 hover:underline cursor-pointer"
+                        className="text-xs text-red-600 hover:underline cursor-pointer"
                       >
                         Clear time
                       </button>
@@ -398,7 +398,7 @@ export function CreateFacilityModal({
                     onChange={(e) => setStatusUntil(e.target.value)}
                     className="mt-1 w-full rounded-lg border border-gray-300 bg-white px-3 py-1.5 text-xs text-[var(--color-navy)] focus:border-[var(--color-maroon)] focus:outline-none focus:ring-1 focus:ring-[var(--color-maroon)]"
                   />
-                  <p className="mt-1 text-[11px] text-gray-500">
+                  <p className="mt-1 text-xs text-gray-500">
                     When this time completes, the facility status automatically reverts to <strong className="text-emerald-700">Active</strong>.
                   </p>
                 </div>
@@ -410,7 +410,7 @@ export function CreateFacilityModal({
                   htmlFor="create-facility-status-note-input"
                   className="block text-xs font-semibold text-[var(--color-navy)] uppercase tracking-wider"
                 >
-                  Status Note / Reason <span className="text-gray-400 text-[10px] lowercase">(optional notice for campus users)</span>
+                  Status Note / Reason <span className="text-gray-400 text-xs lowercase">(optional notice for campus users)</span>
                 </label>
                 <input
                   id="create-facility-status-note-input"
@@ -442,9 +442,9 @@ export function CreateFacilityModal({
                 htmlFor="facility-description-input"
                 className="block text-xs font-semibold text-[var(--color-navy)] uppercase tracking-wider"
               >
-                Description <span className="text-gray-400 text-[10px] lowercase">(optional)</span>
+                Description <span className="text-gray-400 text-xs lowercase">(optional)</span>
               </label>
-              <span className="text-[11px] text-gray-400">
+              <span className="text-xs text-gray-400">
                 {description.length} / 2,000
               </span>
             </div>
@@ -469,7 +469,7 @@ export function CreateFacilityModal({
               type="button"
               disabled={isSubmitting}
               onClick={onClose}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-xs font-semibold text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
+              className="rounded-lg border border-gray-300 px-5 py-2.5 text-sm font-semibold text-gray-700 hover:bg-gray-50 transition-colors cursor-pointer"
             >
               Cancel
             </button>
@@ -477,7 +477,7 @@ export function CreateFacilityModal({
               type="submit"
               data-testid="create-facility-submit-btn"
               disabled={isSubmitting}
-              className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-maroon)] px-5 py-2 text-xs font-semibold text-white shadow-xs hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer"
+              className="inline-flex items-center gap-2 rounded-lg bg-[var(--color-maroon)] px-6 py-3 text-base font-semibold text-white shadow-xs hover:opacity-90 disabled:opacity-50 transition-all cursor-pointer"
             >
               {isSubmitting ? (
                 <>

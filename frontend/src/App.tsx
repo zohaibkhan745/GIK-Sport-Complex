@@ -3,6 +3,7 @@ import { AuthProvider } from "./context/AuthContext";
 import { Home } from "./pages/Home";
 import { FacilityDetail } from "./pages/FacilityDetail";
 import { Login } from "./pages/Login";
+import { Register } from "./pages/Register";
 import { AdminContent } from "./pages/AdminContent";
 import { DraftEditor } from "./pages/DraftEditor";
 import { Wallet } from "./pages/Wallet";
@@ -22,6 +23,7 @@ function App() {
           <Route path="/padel" element={<PadelBooking />} />
           <Route path="/membership" element={<Membership />} />
           <Route path="/login" element={<Login />} />
+          <Route path="/register" element={<Register />} />
           <Route path="/admin/content" element={<AdminContent />} />
           <Route path="/admin/content/new" element={<DraftEditor />} />
           <Route path="/admin/content/:id" element={<DraftEditor />} />

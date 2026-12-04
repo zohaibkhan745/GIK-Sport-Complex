@@ -204,7 +204,7 @@ export function TimePicker({
               onClick={() => onChange("24:00:00")}
               data-testid={midnightButtonTestId}
               aria-label="Set 24:00:00 (Midnight)"
-              className="rounded-md border border-[var(--color-maroon)]/30 bg-rose-50/80 px-2 py-0.5 text-[10px] font-bold text-[var(--color-maroon)] hover:bg-[var(--color-maroon)] hover:text-white transition-all cursor-pointer shadow-2xs"
+              className="rounded-md border border-[var(--color-maroon)]/30 bg-rose-50/80 px-2 py-0.5 text-xs font-bold text-[var(--color-maroon)] hover:bg-[var(--color-maroon)] hover:text-white transition-all cursor-pointer shadow-2xs"
             >
               Set 24:00:00
             </button>
@@ -252,7 +252,7 @@ export function TimePicker({
               <span>Select {ariaLabel}</span>
             </div>
 
-            <div className="flex items-center rounded-lg bg-gray-100 p-0.5 text-[11px] font-medium">
+            <div className="flex items-center rounded-lg bg-gray-100 p-0.5 text-xs font-medium">
               <button
                 type="button"
                 onClick={() => setActiveTab("slots")}
@@ -280,7 +280,7 @@ export function TimePicker({
 
           {/* Quick Presets Bar */}
           <div className="mt-2.5">
-            <span className="block text-[10px] font-semibold uppercase tracking-wider text-gray-400 mb-1">
+            <span className="block text-xs font-semibold uppercase tracking-wider text-gray-400 mb-1">
               Quick Presets
             </span>
             <div className="flex flex-wrap gap-1">
@@ -291,7 +291,7 @@ export function TimePicker({
                     key={preset.value}
                     type="button"
                     onClick={() => handleSlotSelect(preset.value)}
-                    className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold transition-all cursor-pointer ${
+                    className={`rounded-full px-2.5 py-0.5 text-xs font-semibold transition-all cursor-pointer ${
                       isSelected
                         ? "bg-[var(--color-maroon)] text-white shadow-xs scale-105"
                         : "bg-gray-100 text-gray-700 hover:bg-gray-200"
@@ -354,7 +354,7 @@ export function TimePicker({
 
                     <div className="flex items-center gap-1.5">
                       <span
-                        className={`font-mono text-[10px] ${
+                        className={`font-mono text-xs ${
                           isSelected ? "text-white/80" : "text-gray-400"
                         }`}
                       >
@@ -372,7 +372,7 @@ export function TimePicker({
               <div className="flex items-center justify-center gap-2 py-2">
                 {/* Hours Selector */}
                 <div className="flex flex-col items-center">
-                  <span className="text-[10px] font-semibold text-gray-400 uppercase mb-1">
+                  <span className="text-xs font-semibold text-gray-400 uppercase mb-1">
                     Hour
                   </span>
                   <select
@@ -394,7 +394,7 @@ export function TimePicker({
 
                 {/* Minutes Selector */}
                 <div className="flex flex-col items-center">
-                  <span className="text-[10px] font-semibold text-gray-400 uppercase mb-1">
+                  <span className="text-xs font-semibold text-gray-400 uppercase mb-1">
                     Min
                   </span>
                   <select
@@ -414,7 +414,7 @@ export function TimePicker({
 
                 {/* AM / PM Segmented Toggle */}
                 <div className="flex flex-col items-center ml-2">
-                  <span className="text-[10px] font-semibold text-gray-400 uppercase mb-1">
+                  <span className="text-xs font-semibold text-gray-400 uppercase mb-1">
                     Period
                   </span>
                   <div className="flex rounded-lg border border-gray-300 bg-white p-0.5 shadow-2xs">
@@ -445,7 +445,7 @@ export function TimePicker({
               </div>
 
               {/* Direct manual input option */}
-              <div className="mt-2 pt-2 border-t border-gray-200/80 flex items-center justify-between text-[11px]">
+              <div className="mt-2 pt-2 border-t border-gray-200/80 flex items-center justify-between text-xs">
                 <span className="text-gray-500">Selected value:</span>
                 <span className="font-mono font-bold text-[var(--color-maroon)]">
                   {value || "--:--:--"} ({formattedDisplay})
@@ -459,7 +459,7 @@ export function TimePicker({
             <button
               type="button"
               onClick={() => setIsOpen(false)}
-              className="rounded-md bg-gray-100 px-3 py-1 text-xs font-semibold text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer"
+              className="rounded-md bg-gray-100 px-3.5 py-2 text-sm font-semibold text-gray-700 hover:bg-gray-200 transition-colors cursor-pointer"
             >
               Done
             </button>
