@@ -41,6 +41,8 @@ type Repository interface {
 	// If the item exists but is not in draft status (e.g. published), ErrNotADraft is returned.
 	GetDraftByID(ctx context.Context, id uuid.UUID) (*Draft, error)
 
+	DeleteContent(ctx context.Context, id string) (*Draft, error)
+
 	// UpdateDraft updates title and content of an existing draft and writes a content.draft.update
 	// audit log entry within a single atomic PostgreSQL transaction.
 	// Preserves kind, creator_id, and created_at. Enforces the draft condition in the write itself.
@@ -61,6 +63,57 @@ type Repository interface {
 // PostgresRepository implements Repository using a PostgreSQL connection pool.
 type PostgresRepository struct {
 	pool *pgxpool.Pool
+}
+
+func (r *PostgresRepository) DeleteContent(ctx context.Context, id string) (*Draft, error) {
+	parsedID, err := uuid.Parse(strings.TrimSpace(id))
+	if err != nil || parsedID == uuid.Nil {
+		return nil, &DraftValidationError{Message: "invalid content ID"}
+	}
+
+	const deleteSQL = `
+		DELETE FROM giki_sports.content_items
+		WHERE id = $1
+		RETURNING
+			id,
+			kind,
+			title,
+			content,
+			image_urls,
+			status,
+			creator_id,
+			created_at,
+			updated_at,
+			published_at;
+	`
+
+	var d Draft
+	var kindStr string
+	err = r.pool.QueryRow(ctx, deleteSQL, parsedID).Scan(
+		&d.ID,
+		&kindStr,
+		&d.Title,
+		&d.Content,
+		&d.ImageURLs,
+		&d.Status,
+		&d.CreatorID,
+		&d.CreatedAt,
+		&d.UpdatedAt,
+		&d.PublishedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, &DraftNotFoundError{ID: parsedID}
+		}
+		return nil, fmt.Errorf("failed to delete content item %s: %w", parsedID, err)
+	}
+
+	if d.ImageURLs == nil {
+		d.ImageURLs = []string{}
+	}
+	d.Kind = Kind(kindStr)
+
+	return &d, nil
 }
 
 // NewRepository creates a new PostgresRepository instance backed by the provided pgxpool.Pool.

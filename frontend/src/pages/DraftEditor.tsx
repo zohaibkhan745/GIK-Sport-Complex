@@ -1,14 +1,23 @@
 import { useState, useEffect, useRef, useCallback } from "react";
-import { useParams, useNavigate, Link } from "react-router-dom";
+import { useParams, useNavigate, useSearchParams, Link } from "react-router-dom";
 import { Navbar } from "../components/Navbar";
 import { Footer } from "../components/Footer";
 import { useAuth } from "../context/AuthContext";
 import { api, ApiError } from "../api";
 import type { ContentKind, Draft, CreateDraftInput, UpdateDraftInput } from "../types";
+import { MediaThumb } from "../components/MediaCarousel";
+import { normalizeMediaUrl } from "../components/MediaGallery";
 
 export function DraftEditor() {
   const { id } = useParams<{ id?: string }>();
   const navigate = useNavigate();
+  // /admin/content/new?kind=announcement|achievement opens the editor with that
+  // kind already chosen (no picker). Without ?kind the picker is shown as before.
+  const [searchParams] = useSearchParams();
+  const kindParam = searchParams.get("kind");
+  const kindLocked = kindParam === "announcement" || kindParam === "achievement";
+  const initialKind: ContentKind =
+    kindParam === "achievement" ? "achievement" : "announcement";
   const { user, isLoading: authLoading, checkError, retryCheckSession } = useAuth();
 
   // Mode: if id exists and is not "new", we are editing an existing draft
@@ -17,7 +26,7 @@ export function DraftEditor() {
     isInitialNew ? null : id
   );
 
-  const [kind, setKind] = useState<ContentKind>("announcement");
+  const [kind, setKind] = useState<ContentKind>(initialKind);
   const [title, setTitle] = useState<string>("");
   const [content, setContent] = useState<string>("");
   const [imageUrls, setImageUrls] = useState<string[]>([]);
@@ -71,9 +80,12 @@ export function DraftEditor() {
     if (!targetId) {
       setTitle("");
       setContent("");
+      setImageUrls([]);
       setSavedTitle("");
       setSavedContent("");
-      setKind("announcement");
+      setSavedImageUrls([]);
+      setManualUrlInput("");
+      setKind(initialKind);
       setFetchError(null);
       setSaveError(null);
       setSaveSuccess(null);
@@ -85,6 +97,7 @@ export function DraftEditor() {
         abortControllerRef.current.abort();
       }
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
   // Focus Cancel button on confirmation modal open (Step 10L)
@@ -221,6 +234,26 @@ export function DraftEditor() {
     const titlePayload = title.trim().length === 0 ? null : title;
     const contentPayload = content.trim().length === 0 ? null : content;
 
+    // Media is only for achievements. Announcements never send media.
+    let finalImageUrls: string[] = kind === "achievement" ? [...imageUrls] : [];
+
+    // If a link was pasted but "Add URL" was never clicked, include it now
+    // instead of silently losing it.
+    if (kind === "achievement" && manualUrlInput.trim()) {
+      const pending = normalizeMediaUrl(manualUrlInput);
+      if (!pending) {
+        setSaveError(
+          "The photo/video link in the box is not a valid web address. It must start with https:// (or clear the box)."
+        );
+        setIsSaving(false);
+        return;
+      }
+      if (finalImageUrls.length < 10 && !finalImageUrls.includes(pending)) {
+        finalImageUrls.push(pending);
+      }
+      setManualUrlInput("");
+    }
+
     try {
       if (!currentDraftId) {
         // Create new draft (POST /api/admin/content/drafts)
@@ -229,8 +262,8 @@ export function DraftEditor() {
           title: titlePayload,
           content: contentPayload,
         };
-        if (imageUrls.length > 0) {
-          createInput.imageUrls = imageUrls;
+        if (finalImageUrls.length > 0) {
+          createInput.imageUrls = finalImageUrls;
         }
         const created: Draft = await api.createDraft(createInput);
 
@@ -260,8 +293,8 @@ export function DraftEditor() {
           title: titlePayload,
           content: contentPayload,
         };
-        if (imageUrls.length > 0 || savedImageUrls.length > 0) {
-          updateInput.imageUrls = imageUrls;
+        if (finalImageUrls.length > 0 || savedImageUrls.length > 0) {
+          updateInput.imageUrls = finalImageUrls;
         }
         const updated: Draft = await api.updateDraft(currentDraftId, updateInput);
 
@@ -433,15 +466,25 @@ export function DraftEditor() {
     }
   };
 
-  const handleAddManualUrl = (e: React.MouseEvent) => {
-    e.preventDefault();
-    const trimmed = manualUrlInput.trim();
-    if (!trimmed) return;
+  const handleAddManualUrl = (e?: React.SyntheticEvent) => {
+    e?.preventDefault();
+    if (!manualUrlInput.trim()) return;
     if (imageUrls.length >= 10) {
       setUploadError("Maximum 10 images allowed.");
       return;
     }
-    setImageUrls((prev) => [...prev, trimmed]);
+    const normalized = normalizeMediaUrl(manualUrlInput);
+    if (!normalized) {
+      setUploadError(
+        "That is not a valid link. It must start with https:// (for example https://example.com/photo.jpg)."
+      );
+      return;
+    }
+    if (imageUrls.includes(normalized)) {
+      setUploadError("That link has already been added.");
+      return;
+    }
+    setImageUrls((prev) => [...prev, normalized]);
     setManualUrlInput("");
     setUploadError(null);
   };
@@ -561,12 +604,20 @@ export function DraftEditor() {
             {/* Page Header */}
             <div className="border-b border-[var(--color-border)] pb-4">
               <h1 className="text-2xl font-bold tracking-tight text-[var(--color-navy)] font-display sm:text-3xl">
-                {isEditMode ? "Edit Draft" : "New Content Draft"}
+                {isEditMode
+                  ? "Edit Draft"
+                  : kindLocked
+                    ? kind === "achievement"
+                      ? "New Achievement"
+                      : "New Announcement"
+                    : "New Content Draft"}
               </h1>
               <p className="mt-1 text-xs text-[var(--color-navy-soft)]">
                 {isEditMode
                   ? "Update title or body text. Drafts can be saved in an incomplete state before publication."
-                  : "Choose kind and begin drafting. Incomplete drafts can be saved and finalized later."}
+                  : kindLocked
+                    ? "Write the title and details, add photos or videos, then save as a draft and publish when ready."
+                    : "Choose kind and begin drafting. Incomplete drafts can be saved and finalized later."}
               </p>
             </div>
 
@@ -636,7 +687,7 @@ export function DraftEditor() {
                   </div>
                 )}
 
-                {/* Field 1: Kind (Selectable on create, read-only on edit) */}
+                {/* Field 1: Kind (fixed when editing or when opened from an Add button; picker otherwise) */}
                 <div>
                   <label
                     htmlFor="draft-kind"
@@ -644,7 +695,7 @@ export function DraftEditor() {
                   >
                     Content Kind
                   </label>
-                  {isEditMode ? (
+                  {isEditMode || kindLocked ? (
                     <div className="flex items-center gap-2">
                       <span
                         id="draft-kind"
@@ -658,9 +709,11 @@ export function DraftEditor() {
                           ? "Announcement"
                           : "Achievement"}
                       </span>
-                      <span className="text-xs text-neutral-500 italic">
-                        (Kind is fixed once created)
-                      </span>
+                      {isEditMode && (
+                        <span className="text-xs text-neutral-500 italic">
+                          (Kind is fixed once created)
+                        </span>
+                      )}
                     </div>
                   ) : (
                     <div className="flex items-center gap-4">
@@ -737,7 +790,8 @@ export function DraftEditor() {
                   </p>
                 </div>
 
-                {/* Field 4: Media & Photos (Optional) */}
+                {/* Field 4: Media & Photos (Achievements only) */}
+                {kind === "achievement" && (
                 <div className="space-y-3 rounded-lg border border-[var(--color-border)] bg-neutral-50/60 p-4">
                   <div className="flex items-center justify-between">
                     <div>
@@ -745,11 +799,11 @@ export function DraftEditor() {
                         Photos & Media (Optional)
                       </h4>
                       <p className="text-xs text-[var(--color-navy-soft)]">
-                        Attach tournament photos, medal ceremonies, or posters.
+                        Attach tournament photos, medal ceremonies, or posters. To add a video, paste a YouTube link or a direct .mp4 / .webm link.
                       </p>
                     </div>
                     <span className="text-xs font-medium text-neutral-500">
-                      {imageUrls.length} / 10 images
+                      {imageUrls.length} / 10 items
                     </span>
                   </div>
 
@@ -798,7 +852,10 @@ export function DraftEditor() {
                         type="url"
                         value={manualUrlInput}
                         onChange={(e) => setManualUrlInput(e.target.value)}
-                        placeholder="Paste image link (https://...)"
+                        onKeyDown={(e) => {
+                          if (e.key === "Enter") handleAddManualUrl(e);
+                        }}
+                        placeholder="Paste photo or video link (https://...)"
                         disabled={isSaving || isPublishing || imageUrls.length >= 10}
                         className="flex-1 rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-xs text-[var(--color-navy)] placeholder:text-neutral-400 focus:border-[var(--color-maroon)] focus:ring-1 focus:ring-[var(--color-maroon)]"
                       />
@@ -821,15 +878,7 @@ export function DraftEditor() {
                           key={idx}
                           className="group relative h-24 overflow-hidden rounded-md border border-[var(--color-border)] bg-neutral-200"
                         >
-                          <img
-                            src={url}
-                            alt={`Attached preview ${idx + 1}`}
-                            className="h-full w-full object-cover"
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src =
-                                "data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' width='100' height='100'><rect width='100' height='100' fill='%23eee'/><text x='50%' y='50%' dominant-baseline='middle' text-anchor='middle' fill='%23999' font-size='10'>Image Error</text></svg>";
-                            }}
-                          />
+                          <MediaThumb url={url} index={idx} />
                           <button
                             type="button"
                             onClick={() => handleRemoveImage(idx)}
@@ -846,6 +895,7 @@ export function DraftEditor() {
                     </div>
                   )}
                 </div>
+                )}
 
                 {/* Action Buttons: Save draft, Publish draft & Cancel */}
                 <div className="flex items-center gap-3 pt-4 border-t border-[var(--color-border)]">

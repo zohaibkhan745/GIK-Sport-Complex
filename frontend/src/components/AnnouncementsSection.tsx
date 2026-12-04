@@ -1,6 +1,10 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
+import { Plus, Settings2 } from "lucide-react";
 import { api } from "../api";
+import { useAuth } from "../context/AuthContext";
 import type { PublicContentItem } from "../types";
+import { DeleteContentButton } from "./DeleteContentButton";
 
 function formatContentDate(isoString: string): string {
   try {
@@ -17,6 +21,13 @@ function formatContentDate(isoString: string): string {
 }
 
 export function AnnouncementsSection() {
+  const { user } = useAuth();
+  const canManageContent = Boolean(
+    user &&
+      (user.roles.includes("sports_director") ||
+        user.roles.includes("super_admin"))
+  );
+
   const [items, setItems] = useState<PublicContentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,16 +75,37 @@ export function AnnouncementsSection() {
 
   return (
     <section id="announcements" aria-labelledby="announcements-heading" className="space-y-4">
-      <div className="border-b border-[var(--color-border)] pb-3">
-        <h2
-          id="announcements-heading"
-          className="font-display text-2xl font-bold tracking-tight text-[var(--color-navy)] sm:text-3xl"
-        >
-          Campus Announcements
-        </h2>
-        <p className="mt-1.5 text-base text-[var(--color-navy-soft)]">
-          Official notices, court maintenance schedules, and operational updates.
-        </p>
+      <div className="flex flex-col gap-4 border-b border-[var(--color-border)] pb-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2
+            id="announcements-heading"
+            className="font-display text-2xl font-bold tracking-tight text-[var(--color-navy)] sm:text-3xl"
+          >
+            Campus Announcements
+          </h2>
+          <p className="mt-1.5 text-base text-[var(--color-navy-soft)]">
+            Official notices, court maintenance schedules, and operational updates.
+          </p>
+        </div>
+
+        {canManageContent && (
+          <div className="flex shrink-0 flex-wrap gap-3">
+            <Link
+              to="/admin/content/new?kind=announcement"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-maroon)] px-5 py-2.5 text-base font-semibold text-white transition hover:bg-[var(--color-maroon-dark)]"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+              Add announcement
+            </Link>
+            <Link
+              to="/admin/content"
+              className="inline-flex items-center gap-2 rounded-xl border-2 border-[var(--color-border)] bg-white px-5 py-2.5 text-base font-semibold text-[var(--color-navy)] transition hover:border-[var(--color-maroon)] hover:text-[var(--color-maroon)]"
+            >
+              <Settings2 className="h-5 w-5" aria-hidden="true" />
+              Manage content
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Loading state */}
@@ -151,6 +183,19 @@ export function AnnouncementsSection() {
                   {item.content}
                 </p>
               </div>
+
+              {canManageContent && (
+                <div className="mt-4 flex justify-end border-t border-[var(--color-border)] pt-3">
+                  <DeleteContentButton
+                    id={item.id}
+                    title={item.title}
+                    kindLabel="announcement"
+                    onDeleted={() =>
+                      setItems((prev) => prev.filter((i) => i.id !== item.id))
+                    }
+                  />
+                </div>
+              )}
             </article>
           ))}
         </div>
