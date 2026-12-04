@@ -27,6 +27,26 @@
   --color-border-soft: #e7e1d3;
   --font-display: "Oswald", "Arial Narrow", sans-serif;
   --font-body: "Inter", "Segoe UI", sans-serif;
+
+  /* Larger type scale: nothing on the site is smaller than ~16px.
+     (html is 18px, so 1rem = 18px.) */
+  --text-xs: 0.875rem;
+  --text-sm: 0.9375rem;
+  --text-base: 1.0625rem;
+  --text-lg: 1.25rem;
+  --text-xl: 1.5rem;
+  --text-2xl: 1.75rem;
+  --text-3xl: 2.125rem;
+  --text-4xl: 2.625rem;
+  --text-5xl: 3.25rem;
+}
+
+html {
+  /* Base size 18px instead of 16px: everything (text, spacing, buttons)
+     scales up together so the layout stays balanced. */
+  font-size: 112.5%;
+  scroll-behavior: smooth;
+  scroll-padding-top: 5rem;
 }
 
 html,
@@ -34,6 +54,8 @@ body {
   background: var(--color-bg);
   color: var(--color-navy);
   font-family: var(--font-body);
+  line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
 h1,
@@ -46,8 +68,20 @@ h3,
 
 /* Visible keyboard focus everywhere, instead of removing the outline */
 :focus-visible {
-  outline: 2px solid var(--color-gold);
-  outline-offset: 2px;
+  outline: 3px solid var(--color-gold);
+  outline-offset: 3px;
+}
+
+/* Easy-to-tap form controls and buttons */
+input:not([type="checkbox"]):not([type="radio"]):not([type="range"]),
+select,
+textarea {
+  font-size: 1rem;
+  min-height: 2.75rem;
+}
+
+label {
+  font-size: 0.9375rem;
 }
 
 @media (prefers-reduced-motion: reduce) {

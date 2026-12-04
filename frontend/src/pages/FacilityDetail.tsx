@@ -1144,14 +1144,14 @@ export function FacilityDetail() {
   return (
     <div className="min-h-screen bg-white">
       <Navbar />
-      <main className="mx-auto max-w-3xl px-6 py-8">
+      <main className="mx-auto max-w-4xl px-5 py-8 sm:px-6">
         <button
           type="button"
           onClick={handleGoBack}
           aria-label="Go back"
-          className="inline-flex items-center gap-1.5 text-sm font-medium text-[var(--color-maroon)] transition-opacity hover:opacity-80 cursor-pointer"
+          className="inline-flex items-center gap-2 rounded-lg py-2 text-base font-semibold text-[var(--color-maroon)] transition-opacity hover:opacity-80 cursor-pointer"
         >
-          <ArrowLeft size={16} />
+          <ArrowLeft size={20} />
           Go back
         </button>
 
@@ -1183,7 +1183,7 @@ export function FacilityDetail() {
             <button
               type="button"
               onClick={handleGoBack}
-              className="mt-5 inline-block rounded-md bg-[var(--color-maroon)] px-5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer"
+              className="mt-5 inline-block rounded-xl bg-[var(--color-maroon)] px-6 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90 cursor-pointer"
             >
               Go back
             </button>
@@ -1203,7 +1203,7 @@ export function FacilityDetail() {
             <button
               type="button"
               onClick={fetchDetail}
-              className="mt-5 rounded-md bg-[var(--color-maroon)] px-5 py-2 text-xs font-semibold text-white transition-opacity hover:opacity-90"
+              className="mt-5 rounded-xl bg-[var(--color-maroon)] px-6 py-3 text-base font-semibold text-white transition-opacity hover:opacity-90"
             >
               Retry
             </button>
@@ -1213,13 +1213,13 @@ export function FacilityDetail() {
         {!isLoading && !error && facility && (
           <div data-testid="facility-detail-content">
             {/* Facility Hero Banner */}
-            <div className="mt-4 flex items-start gap-4 rounded-2xl border border-[var(--color-gold)] bg-[var(--color-maroon)] p-6 text-[#F3E6C4]">
-              <span className="flex h-13 w-13 flex-shrink-0 items-center justify-center rounded-xl bg-[var(--color-navy)] p-3">
-                <Activity size={24} className="text-[var(--color-gold-light)]" />
+            <div className="mt-4 flex items-start gap-5 rounded-3xl border-2 border-[var(--color-gold)] bg-[var(--color-maroon)] p-6 sm:p-8 text-[#F3E6C4]">
+              <span className="flex h-16 w-16 flex-shrink-0 items-center justify-center rounded-2xl bg-[var(--color-navy)] p-3">
+                <Activity size={32} className="text-[var(--color-gold-light)]" />
               </span>
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-3">
-                  <h1 className="font-display text-2xl font-semibold text-[#F3E6C4]">
+                  <h1 className="font-display text-3xl font-semibold text-[#F3E6C4] sm:text-4xl">
                     {facility.name}
                   </h1>
                   <span
@@ -1235,7 +1235,7 @@ export function FacilityDetail() {
                   data-testid="live-operating-detail"
                   className="mt-2 flex items-center gap-2 text-xs font-medium text-[var(--color-gold-light)]"
                 >
-                  <Clock size={14} className="flex-shrink-0 text-[var(--color-gold)]" />
+                  <Clock size={18} className="flex-shrink-0 text-[var(--color-gold)]" />
                   <span>
                     <strong className="text-white">{liveStatus.badge}</strong>
                     <span className="mx-1.5 opacity-60">•</span>
@@ -1305,7 +1305,7 @@ export function FacilityDetail() {
                           onClick={() => setIsEditFacilityModalOpen(true)}
                           data-testid="edit-facility-btn"
                           aria-label="Edit facility details"
-                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-gold)] bg-[var(--color-gold)]/20 px-3 py-1 text-xs font-semibold text-white shadow-2xs transition-colors hover:bg-[var(--color-gold)]/30 hover:border-white focus-visible:outline-2 focus-visible:outline-[var(--color-gold)] cursor-pointer"
+                          className="inline-flex items-center gap-1.5 rounded-md border border-[var(--color-gold)] bg-[var(--color-gold)]/20 px-3.5 py-2 text-sm font-semibold text-white shadow-2xs transition-colors hover:bg-[var(--color-gold)]/30 hover:border-white focus-visible:outline-2 focus-visible:outline-[var(--color-gold)] cursor-pointer"
                         >
                           <Pencil size={13} className="text-[var(--color-gold)]" />
                           <span>Edit Facility</span>
@@ -1327,7 +1327,7 @@ export function FacilityDetail() {
               >
                 <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
                   <div>
-                    <h2 className="font-display text-sm font-bold text-emerald-950">
+                    <h2 className="font-display text-lg font-bold text-emerald-950">
                       Online Court Booking Available
                     </h2>
                     <p className="mt-0.5 text-xs text-emerald-800">
@@ -1336,7 +1336,7 @@ export function FacilityDetail() {
                   </div>
                   <Link
                     to={`/padel?facility=${encodeURIComponent(facility.slug)}`}
-                    className="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-maroon)] px-4 py-2 text-xs font-semibold text-white shadow-2xs transition-all hover:bg-[#6b1420] active:scale-98"
+                    className="inline-flex flex-shrink-0 items-center justify-center gap-1.5 rounded-lg bg-[var(--color-maroon)] px-5 py-2.5 text-sm font-semibold text-white shadow-2xs transition-all hover:bg-[#6b1420] active:scale-98"
                   >
                     <span>Book Court Slot</span>
                     <ArrowRight size={13} />
@@ -1356,10 +1356,10 @@ export function FacilityDetail() {
                 className="mt-6 space-y-3"
               >
                 <div className="flex items-center justify-between">
-                  <h3 className="font-display text-xs font-bold text-[var(--color-navy)] uppercase tracking-wider">
+                  <h3 className="font-display text-lg font-bold text-[var(--color-navy)]">
                     Gymnasium Sections & Access Model
                   </h3>
-                  <span className="text-[11px] text-[var(--color-navy-soft)]">
+                  <span className="text-xs text-[var(--color-navy-soft)]">
                     Two facilities under one complex
                   </span>
                 </div>
@@ -1377,12 +1377,12 @@ export function FacilityDetail() {
                             <h4 className="font-display text-sm font-bold text-[var(--color-navy)]">
                               New Gym
                             </h4>
-                            <p className="text-[11px] font-medium text-indigo-900">
+                            <p className="text-xs font-medium text-indigo-900">
                               Fitness & Strength Suite
                             </p>
                           </div>
                         </div>
-                        <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-[10px] font-bold text-indigo-900 border border-indigo-300 flex-shrink-0">
+                        <span className="inline-flex items-center rounded-full bg-indigo-100 px-2 py-0.5 text-xs font-bold text-indigo-900 border border-indigo-300 flex-shrink-0">
                           PKR 3,000 / 30 Days
                         </span>
                       </div>
@@ -1393,12 +1393,12 @@ export function FacilityDetail() {
                     </div>
 
                     <div className="mt-3.5 pt-3 border-t border-indigo-200/80 flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-indigo-800">
+                      <span className="text-xs font-medium text-indigo-800">
                         Pass verified at entry
                       </span>
                       <Link
                         to="/membership"
-                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white shadow-2xs transition-all hover:bg-[var(--color-maroon-dark)] active:scale-98"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white shadow-2xs transition-all hover:bg-[var(--color-maroon-dark)] active:scale-98"
                       >
                         <span>Get Pass</span>
                         <ArrowRight size={12} />
@@ -1415,15 +1415,15 @@ export function FacilityDetail() {
                             <Dumbbell size={16} />
                           </span>
                           <div>
-                            <h4 className="font-display text-sm font-bold text-emerald-950">
+                            <h4 className="font-display text-lg font-bold text-emerald-950">
                               Old Gym
                             </h4>
-                            <p className="text-[11px] font-medium text-emerald-800">
+                            <p className="text-xs font-medium text-emerald-800">
                               Campus Conditioning Room
                             </p>
                           </div>
                         </div>
-                        <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-[10px] font-bold text-emerald-900 border border-emerald-300 flex-shrink-0">
+                        <span className="inline-flex items-center rounded-full bg-emerald-100 px-2 py-0.5 text-xs font-bold text-emerald-900 border border-emerald-300 flex-shrink-0">
                           100% Free Access
                         </span>
                       </div>
@@ -1434,12 +1434,12 @@ export function FacilityDetail() {
                     </div>
 
                     <div className="mt-3.5 pt-3 border-t border-emerald-200/80 flex items-center justify-between">
-                      <span className="text-[11px] font-medium text-emerald-800">
+                      <span className="text-xs font-medium text-emerald-800">
                         No pass or payment needed
                       </span>
                       <a
                         href="#schedule"
-                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-3 py-1.5 text-xs font-semibold text-emerald-900 transition-all hover:bg-emerald-100/50"
+                        className="inline-flex items-center justify-center gap-1 rounded-lg border border-emerald-300 bg-white px-4 py-2.5 text-sm font-semibold text-emerald-900 transition-all hover:bg-emerald-100/50"
                       >
                         <span>View Hours</span>
                       </a>
@@ -1456,7 +1456,7 @@ export function FacilityDetail() {
                   <h2
                     ref={scheduleHeadingRef}
                     tabIndex={-1}
-                    className="font-display text-lg font-semibold text-[var(--color-navy)] focus:outline-none"
+                    className="font-display text-2xl font-semibold text-[var(--color-navy)] focus:outline-none"
                   >
                     Weekly Operating Schedule
                   </h2>
@@ -1470,7 +1470,7 @@ export function FacilityDetail() {
                     disabled={isSaving || isDeleting || isSavingAdd}
                     onClick={startAdding}
                     aria-label="Add schedule window"
-                    className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                    className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                   >
                     <Plus size={14} />
                     Add window
@@ -1503,7 +1503,7 @@ export function FacilityDetail() {
                           count === 1 ? "window" : "windows"
                         }`}
                         onClick={() => handleSelectDay(day)}
-                        className={`relative flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                        className={`relative flex items-center gap-1.5 rounded-lg px-4 py-2.5 text-sm font-semibold transition-all ${
                           isSelected
                             ? isToday
                               ? "bg-[var(--color-maroon)] text-white shadow-xs"
@@ -1514,7 +1514,7 @@ export function FacilityDetail() {
                         <span>{label}</span>
                         {isToday && (
                           <span
-                            className={`rounded-full px-1.5 py-0.2 text-[9px] font-bold uppercase tracking-wider ${
+                            className={`rounded-full px-1.5 py-0.2 text-xs font-bold uppercase tracking-wider ${
                               isSelected
                                 ? "bg-white/20 text-white"
                                 : "bg-[var(--color-maroon)]/10 text-[var(--color-maroon)]"
@@ -1547,7 +1547,7 @@ export function FacilityDetail() {
                     aria-selected={selectedDay === "all"}
                     aria-label={`All Week, ${facility.schedules.length} total scheduled windows`}
                     onClick={() => handleSelectDay("all")}
-                    className={`rounded-lg px-3 py-1.5 text-xs font-semibold transition-all ${
+                    className={`rounded-lg px-4 py-2.5 text-sm font-semibold transition-all ${
                       selectedDay === "all"
                         ? "bg-[var(--color-navy)] text-white shadow-xs"
                         : "bg-white text-[var(--color-navy-soft)] border border-[var(--color-border)] hover:text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
@@ -1583,7 +1583,7 @@ export function FacilityDetail() {
                     )}
                   </p>
                   {selectedDay !== "all" && selectedDay === todayDay && (
-                    <span className="text-[11px] font-medium text-[var(--color-maroon)]">
+                    <span className="text-xs font-medium text-[var(--color-maroon)]">
                       PKT local time
                     </span>
                   )}
@@ -1629,7 +1629,7 @@ export function FacilityDetail() {
                       <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-maroon)]">
                         Add New Operating Window
                       </span>
-                      <span className="text-[11px] text-[var(--color-navy-soft)]">
+                      <span className="text-xs text-[var(--color-navy-soft)]">
                         Asia/Karachi (PKT) wall-clock time
                       </span>
                     </div>
@@ -1751,7 +1751,7 @@ export function FacilityDetail() {
                           <span className="text-xs font-semibold text-[var(--color-navy)]">
                             Target Audiences (select any combination across sections):
                           </span>
-                          <span className="text-[11px] font-medium text-[var(--color-maroon)]">
+                          <span className="text-xs font-medium text-[var(--color-maroon)]">
                             {multiAudiences.length} {multiAudiences.length === 1 ? "audience" : "audiences"} selected
                           </span>
                         </div>
@@ -1759,10 +1759,10 @@ export function FacilityDetail() {
                         {/* Section A: Campus Cohorts */}
                         <div className="rounded-lg border border-[var(--color-border)]/70 bg-stone-50/50 p-2.5">
                           <div className="mb-2 flex items-center justify-between">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-maroon)]">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-maroon)]">
                               Section A • Campus Cohorts
                             </span>
-                            <span className="text-[10px] text-[var(--color-navy-soft)]">
+                            <span className="text-xs text-[var(--color-navy-soft)]">
                               Campus groups & community
                             </span>
                           </div>
@@ -1795,7 +1795,7 @@ export function FacilityDetail() {
                                       : "border border-[var(--color-border)] bg-white text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                                   }`}
                                 >
-                                  {isChecked && <span className="text-[10px]">✓</span>}
+                                  {isChecked && <span className="text-xs">✓</span>}
                                   <span>{label}</span>
                                 </button>
                               );
@@ -1806,10 +1806,10 @@ export function FacilityDetail() {
                         {/* Section B: GIKI Sports Teams & Dedicated Cohorts */}
                         <div className="rounded-lg border border-[var(--color-border)]/70 bg-stone-50/50 p-2.5">
                           <div className="mb-2 flex items-center justify-between">
-                            <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--color-navy)]">
+                            <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-navy)]">
                               Section B • GIKI Sports Teams & Dedicated Cohorts
                             </span>
-                            <span className="text-[10px] text-[var(--color-navy-soft)]">
+                            <span className="text-xs text-[var(--color-navy-soft)]">
                               Varsity teams & dedicated sports squads
                             </span>
                           </div>
@@ -1842,7 +1842,7 @@ export function FacilityDetail() {
                                       : "border border-[var(--color-border)] bg-white text-[var(--color-navy)] hover:bg-[var(--color-surface)]"
                                   }`}
                                 >
-                                  {isChecked && <span className="text-[10px]">✓</span>}
+                                  {isChecked && <span className="text-xs">✓</span>}
                                   <span>{label}</span>
                                 </button>
                               );
@@ -1875,7 +1875,7 @@ export function FacilityDetail() {
                         </label>
 
                         {isMultiDay && (
-                          <div className="flex flex-wrap items-center gap-1 text-[11px]">
+                          <div className="flex flex-wrap items-center gap-1 text-xs">
                             <button
                               type="button"
                               disabled={isSavingAdd}
@@ -1909,7 +1909,7 @@ export function FacilityDetail() {
                           data-testid="multi-day-pills-container"
                           className="mt-2.5 flex flex-wrap items-center gap-1.5 pt-1.5 border-t border-[var(--color-border)]/40"
                         >
-                          <span className="text-[11px] font-medium text-[var(--color-navy-soft)] mr-1">
+                          <span className="text-xs font-medium text-[var(--color-navy-soft)] mr-1">
                             Days:
                           </span>
                           {WEEKDAYS.map(({ day, label, full }) => {
@@ -1960,7 +1960,7 @@ export function FacilityDetail() {
                         data-testid="submit-add-schedule-btn"
                         disabled={isSavingAdd}
                         aria-label="Save new schedule window"
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                       >
                         {isSavingAdd ? (
                           <>
@@ -1990,7 +1990,7 @@ export function FacilityDetail() {
                         data-testid="add-first-window-btn"
                         disabled={isSaving || isDeleting || isSavingAdd}
                         onClick={startAdding}
-                        className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                        className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                       >
                         <Plus size={14} />
                         Add first window
@@ -2030,7 +2030,7 @@ export function FacilityDetail() {
                       <button
                         type="button"
                         onClick={startAdding}
-                        className="inline-flex items-center gap-1 rounded-md bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90"
+                        className="inline-flex items-center gap-1 rounded-md bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90"
                       >
                         <Plus size={13} />
                         <span>
@@ -2066,7 +2066,7 @@ export function FacilityDetail() {
                               <span className="text-xs font-semibold uppercase tracking-wider text-[var(--color-maroon)]">
                                 Edit Operating Window
                               </span>
-                              <span className="text-[11px] text-[var(--color-navy-soft)]">
+                              <span className="text-xs text-[var(--color-navy-soft)]">
                                 Asia/Karachi (PKT) wall-clock time
                               </span>
                             </div>
@@ -2196,7 +2196,7 @@ export function FacilityDetail() {
 
                                 {/* Section A: Campus Cohorts */}
                                 <div>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-maroon)] block mb-1">
+                                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-maroon)] block mb-1">
                                     Section A • Campus Cohorts
                                   </span>
                                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2238,7 +2238,7 @@ export function FacilityDetail() {
 
                                 {/* Section B: GIKI Sports Teams & Dedicated Cohorts */}
                                 <div>
-                                  <span className="text-[10px] font-bold uppercase tracking-wider text-[var(--color-navy)] block mb-1">
+                                  <span className="text-xs font-bold uppercase tracking-wider text-[var(--color-navy)] block mb-1">
                                     Section B • GIKI Sports Teams & Dedicated Cohorts
                                   </span>
                                   <div className="flex flex-wrap items-center gap-1.5">
@@ -2278,7 +2278,7 @@ export function FacilityDetail() {
                                   </div>
                                 </div>
 
-                                <p className="text-[11px] text-[var(--color-navy-soft)]">
+                                <p className="text-xs text-[var(--color-navy-soft)]">
                                   Checking additional groups creates concurrent operating windows for this exact time slot (e.g. both students and employee kids).
                                 </p>
                               </div>
@@ -2298,7 +2298,7 @@ export function FacilityDetail() {
                                 type="submit"
                                 disabled={isSaving}
                                 aria-label="Save schedule window"
-                                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-3 py-1.5 text-xs font-semibold text-white hover:opacity-90 disabled:opacity-50"
+                                className="inline-flex items-center gap-1.5 rounded-md bg-[var(--color-maroon)] px-4 py-2.5 text-sm font-semibold text-white hover:opacity-90 disabled:opacity-50"
                               >
                                 {isSaving ? (
                                   <>
@@ -2356,7 +2356,7 @@ export function FacilityDetail() {
 
                               <div className="mt-2.5 grid grid-cols-1 gap-2 rounded-md border border-red-200/80 bg-white p-2.5 text-xs sm:grid-cols-3">
                                 <div>
-                                  <span className="block text-[10px] font-medium uppercase text-gray-500">
+                                  <span className="block text-xs font-medium uppercase text-gray-500">
                                     Weekday
                                   </span>
                                   <span className="font-semibold text-[var(--color-navy)]">
@@ -2364,7 +2364,7 @@ export function FacilityDetail() {
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="block text-[10px] font-medium uppercase text-gray-500">
+                                  <span className="block text-xs font-medium uppercase text-gray-500">
                                     Operating Time (PKT)
                                   </span>
                                   <span className="font-mono font-semibold text-[var(--color-navy)]">
@@ -2372,7 +2372,7 @@ export function FacilityDetail() {
                                   </span>
                                 </div>
                                 <div>
-                                  <span className="block text-[10px] font-medium uppercase text-gray-500">
+                                  <span className="block text-xs font-medium uppercase text-gray-500">
                                     Audience
                                   </span>
                                   <span className="font-semibold text-[var(--color-navy)]">
@@ -2381,7 +2381,7 @@ export function FacilityDetail() {
                                 </div>
                               </div>
 
-                              <p className="mt-2 text-[11px] font-medium text-red-600">
+                              <p className="mt-2 text-xs font-medium text-red-600">
                                 This action cannot be undone. An audit record will be logged.
                               </p>
 
@@ -2428,7 +2428,7 @@ export function FacilityDetail() {
                                   disabled={isDeleting}
                                   onClick={() => handleConfirmDelete(group.primaryId, group)}
                                   aria-label="Confirm delete schedule window"
-                                  className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-3 py-1.5 text-xs font-semibold text-white hover:bg-red-700 disabled:opacity-50"
+                                  className="inline-flex items-center gap-1.5 rounded-md bg-red-600 px-4 py-2.5 text-sm font-semibold text-white hover:bg-red-700 disabled:opacity-50"
                                 >
                                   {isDeleting ? (
                                     <>

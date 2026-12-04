@@ -1,9 +1,9 @@
 import { Link } from "react-router-dom";
-import { ArrowDown, Calendar, Dumbbell, Activity } from "lucide-react";
+import { CalendarCheck, CalendarDays } from "lucide-react";
 
 export function Hero() {
   return (
-    <section className="relative overflow-hidden rounded-2xl border border-[var(--color-gold)] bg-radial-[at_top] from-[#8B1E2D] to-[var(--color-maroon)] px-6 py-12 text-center sm:py-16 shadow-sm">
+    <section className="relative overflow-hidden rounded-3xl border-2 border-[var(--color-gold)] bg-radial-[at_top] from-[#8B1E2D] to-[var(--color-maroon)] px-6 py-14 text-center shadow-sm sm:py-20">
       {/* Subtle background ambient pattern */}
       <div
         className="pointer-events-none absolute inset-0 opacity-10"
@@ -16,58 +16,38 @@ export function Hero() {
         aria-hidden="true"
       />
 
-      <div className="relative z-10 mx-auto max-w-2xl">
+      <div className="relative z-10 mx-auto max-w-3xl">
         <img
           src="/giki-logo.png"
           alt="GIKI crest"
-          className="mx-auto mb-3.5 h-16 w-16 object-contain drop-shadow-sm"
+          className="mx-auto mb-5 h-24 w-24 rounded-full border-2 border-[var(--color-gold)] bg-[var(--color-navy)] p-3 object-contain shadow-md"
         />
-        <p className="text-xs font-medium uppercase tracking-widest text-[var(--color-gold-light)]">
+        <p className="text-base font-medium tracking-wide text-[var(--color-gold-light)]">
           Ghulam Ishaq Khan Institute
         </p>
-        <h1 className="font-display mt-2 text-3xl font-bold tracking-tight text-[#F3E6C4] sm:text-4xl">
+        <h1 className="font-display mt-2 text-4xl font-bold tracking-tight text-[#F3E6C4] sm:text-5xl">
           GIKI Sports Complex
         </h1>
-        <p className="mx-auto mt-2 text-sm text-[var(--color-gold-light)]">
-          Campus athletics, fitness facilities, and weekly timetables.
+        <p className="mx-auto mt-4 max-w-xl text-lg leading-relaxed text-[var(--color-gold-light)]">
+          Find a sport, check the timings and book your slot, all in one place.
         </p>
 
-        {/* Primary Action Button */}
-        <div className="mt-5 flex items-center justify-center">
+        {/* Two big, clear actions */}
+        <div className="mt-8 flex flex-col items-stretch justify-center gap-3 sm:flex-row sm:items-center sm:gap-4">
+          <Link
+            to="/padel"
+            className="inline-flex items-center justify-center gap-2.5 rounded-xl bg-[var(--color-gold)] px-8 py-4 text-base font-bold text-[var(--color-navy)] shadow-md transition hover:brightness-110 active:scale-[0.98]"
+          >
+            <CalendarCheck size={22} aria-hidden="true" />
+            Book a slot
+          </Link>
           <a
             href="#facilities"
-            className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-gold)] px-5 py-2 text-xs font-semibold text-[var(--color-navy)] shadow-sm transition-all hover:brightness-105 active:scale-98"
+            className="inline-flex items-center justify-center gap-2.5 rounded-xl border-2 border-[var(--color-gold)] px-8 py-4 text-base font-semibold text-[#F3E6C4] transition hover:bg-black/25 active:scale-[0.98]"
           >
-            Explore Facilities
-            <ArrowDown size={13} />
+            <CalendarDays size={22} aria-hidden="true" />
+            View schedule
           </a>
-        </div>
-
-        {/* Quick Facility Access Links */}
-        <div className="mt-7 border-t border-[var(--color-gold)]/20 pt-4">
-          <div className="flex flex-wrap items-center justify-center gap-2">
-            <Link
-              to="/padel"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-gold)]/30 bg-black/20 px-3 py-1 text-xs font-medium text-[#F3E6C4] transition-colors hover:bg-black/35 hover:border-[var(--color-gold)]"
-            >
-              <Activity size={12} className="text-[var(--color-gold)]" />
-              <span>Padel Booking</span>
-            </Link>
-            <Link
-              to="/membership"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-gold)]/30 bg-black/20 px-3 py-1 text-xs font-medium text-[#F3E6C4] transition-colors hover:bg-black/35 hover:border-[var(--color-gold)]"
-            >
-              <Dumbbell size={12} className="text-[var(--color-gold)]" />
-              <span>Gym Pass</span>
-            </Link>
-            <a
-              href="#facilities"
-              className="inline-flex items-center gap-1.5 rounded-full border border-[var(--color-gold)]/30 bg-black/20 px-3 py-1 text-xs font-medium text-[#F3E6C4] transition-colors hover:bg-black/35 hover:border-[var(--color-gold)]"
-            >
-              <Calendar size={12} className="text-[var(--color-gold)]" />
-              <span>Timetables</span>
-            </a>
-          </div>
         </div>
       </div>
     </section>

@@ -589,6 +589,11 @@ func main() {
 	authHandler := authentication.NewHandler(authService, cfg.Auth)
 	authHandler.RegisterRoutes(api)
 
+	// Self-service sign-up: POST /api/auth/register creates student accounts only.
+	registrationService := authentication.NewRegistrationService(userRepo)
+	registrationHandler := authentication.NewRegistrationHandler(registrationService, cfg.Auth)
+	registrationHandler.RegisterRoutes(api)
+
 	// Facilities & Timings (PostgreSQL repository integration)
 	// Step 7D: Public read routes and protected schedule update route with trusted Origin check, session auth, and role check
 	facilityRepo := facility.NewRepository(dbPool)

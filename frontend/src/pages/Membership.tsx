@@ -441,7 +441,7 @@ export function Membership() {
                               </td>
                               <td className="py-3 pr-4">
                                 <span
-                                  className={`inline-block px-2 py-0.5 rounded text-[10px] font-bold ${
+                                  className={`inline-block px-2 py-0.5 rounded text-xs font-bold ${
                                     m.status === "ACTIVE"
                                       ? "bg-emerald-100 text-emerald-800"
                                       : "bg-slate-100 text-slate-600"
@@ -570,7 +570,7 @@ export function Membership() {
                 type="button"
                 onClick={() => setShowConfirmModal(false)}
                 disabled={isPurchasing}
-                className="rounded-lg border border-[var(--color-border)] px-4 py-2 text-xs font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)] cursor-pointer"
+                className="rounded-lg border border-[var(--color-border)] px-5 py-2.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-[var(--color-surface)] cursor-pointer"
               >
                 Cancel
               </button>
@@ -660,7 +660,7 @@ export function Membership() {
                     className="w-full rounded-lg border border-[var(--color-border)] bg-white pl-12 pr-3 py-2 text-xs font-bold text-[var(--color-navy)] focus:border-[var(--color-maroon)] focus:outline-none"
                   />
                 </div>
-                <p className="mt-1 text-[11px] text-[var(--color-navy-soft)]">
+                <p className="mt-1 text-xs text-[var(--color-navy-soft)]">
                   Stored as {Math.round(Number(editFeePKR || 0) * 100).toLocaleString()} paisa in double-entry ledger.
                 </p>
               </div>
@@ -679,7 +679,7 @@ export function Membership() {
                   required
                   className="w-full rounded-lg border border-[var(--color-border)] bg-white px-3 py-2 text-xs font-bold text-[var(--color-navy)] focus:border-[var(--color-maroon)] focus:outline-none"
                 />
-                <p className="mt-1 text-[11px] text-[var(--color-navy-soft)]">
+                <p className="mt-1 text-xs text-[var(--color-navy-soft)]">
                   Number of days the pass remains valid from purchase or continuous renewal.
                 </p>
               </div>
@@ -703,7 +703,7 @@ export function Membership() {
                   type="button"
                   onClick={() => setShowEditPlanModal(false)}
                   disabled={isSavingPlan}
-                  className="rounded-lg border border-[var(--color-border)] px-4 py-2 text-xs font-semibold text-[var(--color-navy)] hover:bg-gray-50 cursor-pointer"
+                  className="rounded-lg border border-[var(--color-border)] px-5 py-2.5 text-sm font-semibold text-[var(--color-navy)] hover:bg-gray-50 cursor-pointer"
                 >
                   Cancel
                 </button>

@@ -125,7 +125,7 @@ export function Wallet() {
               </p>
               <button
                 onClick={() => retryCheckSession()}
-                className="mt-4 inline-flex items-center rounded-md bg-[var(--color-maroon)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--color-maroon-dark)] cursor-pointer"
+                className="mt-4 inline-flex items-center rounded-md bg-[var(--color-maroon)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--color-maroon-dark)] cursor-pointer"
               >
                 Retry session check
               </button>
@@ -163,7 +163,7 @@ export function Wallet() {
               <p className="mt-2 text-sm text-red-800">{walletError}</p>
               <button
                 onClick={handleRetryWallet}
-                className="mt-4 inline-flex items-center rounded-md bg-[var(--color-maroon)] px-4 py-2 text-xs font-semibold text-white shadow-sm hover:bg-[var(--color-maroon-dark)] cursor-pointer"
+                className="mt-4 inline-flex items-center rounded-md bg-[var(--color-maroon)] px-5 py-2.5 text-sm font-semibold text-white shadow-sm hover:bg-[var(--color-maroon-dark)] cursor-pointer"
               >
                 Retry
               </button>
