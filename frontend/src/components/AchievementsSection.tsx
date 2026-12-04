@@ -1,6 +1,11 @@
 import { useEffect, useState, useCallback, useRef } from "react";
+import { Link } from "react-router-dom";
+import { Plus, Settings2 } from "lucide-react";
 import { api } from "../api";
+import { useAuth } from "../context/AuthContext";
 import type { PublicContentItem } from "../types";
+import { MediaGallery } from "./MediaGallery";
+import { DeleteContentButton } from "./DeleteContentButton";
 
 function formatContentDate(isoString: string): string {
   try {
@@ -17,6 +22,13 @@ function formatContentDate(isoString: string): string {
 }
 
 export function AchievementsSection() {
+  const { user } = useAuth();
+  const canManageContent = Boolean(
+    user &&
+      (user.roles.includes("sports_director") ||
+        user.roles.includes("super_admin"))
+  );
+
   const [items, setItems] = useState<PublicContentItem[]>([]);
   const [isLoading, setIsLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
@@ -64,16 +76,37 @@ export function AchievementsSection() {
 
   return (
     <section id="achievements" aria-labelledby="achievements-heading" className="space-y-4">
-      <div className="border-b border-[var(--color-border)] pb-3">
-        <h2
-          id="achievements-heading"
-          className="font-display text-2xl font-bold tracking-tight text-[var(--color-navy)] sm:text-3xl"
-        >
-          Sports Achievements
-        </h2>
-        <p className="mt-1.5 text-base text-[var(--color-navy-soft)]">
-          Recent tournament victories, championship trophies, and campus athletic honors.
-        </p>
+      <div className="flex flex-col gap-4 border-b border-[var(--color-border)] pb-3 sm:flex-row sm:items-end sm:justify-between">
+        <div className="min-w-0">
+          <h2
+            id="achievements-heading"
+            className="font-display text-2xl font-bold tracking-tight text-[var(--color-navy)] sm:text-3xl"
+          >
+            Sports Achievements
+          </h2>
+          <p className="mt-1.5 text-base text-[var(--color-navy-soft)]">
+            Recent tournament victories, championship trophies, and campus athletic honors.
+          </p>
+        </div>
+
+        {canManageContent && (
+          <div className="flex shrink-0 flex-wrap gap-3">
+            <Link
+              to="/admin/content/new?kind=achievement"
+              className="inline-flex items-center gap-2 rounded-xl bg-[var(--color-maroon)] px-5 py-2.5 text-base font-semibold text-white transition hover:bg-[var(--color-maroon-dark)]"
+            >
+              <Plus className="h-5 w-5" aria-hidden="true" />
+              Add achievement
+            </Link>
+            <Link
+              to="/admin/content"
+              className="inline-flex items-center gap-2 rounded-xl border-2 border-[var(--color-border)] bg-white px-5 py-2.5 text-base font-semibold text-[var(--color-navy)] transition hover:border-[var(--color-maroon)] hover:text-[var(--color-maroon)]"
+            >
+              <Settings2 className="h-5 w-5" aria-hidden="true" />
+              Manage content
+            </Link>
+          </div>
+        )}
       </div>
 
       {/* Loading state */}
@@ -134,49 +167,10 @@ export function AchievementsSection() {
                 key={item.id}
                 className="overflow-hidden rounded-xl border border-[var(--color-border)] bg-white shadow-xs flex flex-col justify-between transition hover:shadow-md"
               >
-                {/* Optional Image / Gallery Banner */}
+                {/* Photos and videos (YouTube or direct video links) */}
                 {hasImages && (
-                  <div className="border-b border-[var(--color-border)] bg-neutral-100">
-                    {item.imageUrls!.length === 1 ? (
-                      <div className="overflow-hidden">
-                        <img
-                          src={item.imageUrls![0]}
-                          alt={item.title}
-                          className="h-56 w-full object-cover transition duration-300 hover:scale-105"
-                          loading="lazy"
-                          onError={(e) => {
-                            (e.currentTarget.parentElement as HTMLElement).style.display = "none";
-                          }}
-                        />
-                      </div>
-                    ) : (
-                      <div
-                        className={`grid gap-1 overflow-hidden p-1 ${
-                          item.imageUrls!.length === 2
-                            ? "grid-cols-2"
-                            : "grid-cols-3"
-                        }`}
-                      >
-                        {item.imageUrls!.slice(0, 3).map((imgUrl, idx) => (
-                          <div key={idx} className="relative overflow-hidden rounded bg-neutral-200">
-                            <img
-                              src={imgUrl}
-                              alt={`${item.title} photo ${idx + 1}`}
-                              className="h-32 w-full object-cover transition duration-200 hover:scale-105"
-                              loading="lazy"
-                              onError={(e) => {
-                                (e.currentTarget.parentElement as HTMLElement).style.display = "none";
-                              }}
-                            />
-                            {idx === 2 && item.imageUrls!.length > 3 && (
-                              <div className="absolute inset-0 flex items-center justify-center bg-black/60 font-semibold text-white text-xs">
-                                +{item.imageUrls!.length - 3} more
-                              </div>
-                            )}
-                          </div>
-                        ))}
-                      </div>
-                    )}
+                  <div className="border-b border-[var(--color-border)]">
+                    <MediaGallery urls={item.imageUrls!} title={item.title} />
                   </div>
                 )}
 
@@ -200,6 +194,19 @@ export function AchievementsSection() {
                       {item.content}
                     </p>
                   </div>
+
+                  {canManageContent && (
+                    <div className="mt-4 flex justify-end border-t border-[var(--color-border)] pt-3">
+                      <DeleteContentButton
+                        id={item.id}
+                        title={item.title}
+                        kindLabel="achievement"
+                        onDeleted={() =>
+                          setItems((prev) => prev.filter((i) => i.id !== item.id))
+                        }
+                      />
+                    </div>
+                  )}
                 </div>
               </article>
             );

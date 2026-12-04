@@ -372,6 +372,20 @@ export const api = {
     return parsePublicContentItem(raw);
   },
 
+  // -- Delete a published announcement / achievement ----------------------
+  // Server route required: DELETE /api/admin/content/:id
+  // (sports_director / super_admin only). Responds 204 No Content.
+  deleteContent: async (
+    id: string,
+    options?: RequestOptions
+  ): Promise<void> => {
+    const encoded = encodeURIComponent(id);
+    await request<void>(`/admin/content/${encoded}`, {
+      method: "DELETE",
+      signal: options?.signal,
+    });
+  },
+
   // -- Public Content Feeds (Step 10M) ---------------------------------------
   getAnnouncements: async (options?: RequestOptions): Promise<PublicContentItem[]> => {
     const raw = await request<unknown>("/content/announcements", {

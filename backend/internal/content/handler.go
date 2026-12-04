@@ -9,6 +9,8 @@ import (
 	"log"
 	"mime"
 	"time"
+	"database/sql"
+	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -61,6 +63,7 @@ func (h *Handler) RegisterDraftRoutes(
 	router.Put("/admin/content/drafts/:id", requireOrigin, requireAuth, requireRole, h.UpdateDraft)
 	router.Post("/admin/content/drafts/:id/publish", requireOrigin, requireAuth, requireRole, h.PublishDraft)
 	router.Post("/admin/content/upload", requireOrigin, requireAuth, requireRole, h.UploadImages)
+	router.Delete("/admin/content/:id", requireOrigin, requireAuth, requireRole, h.DeleteContent)
 }
 
 // RegisterDraftListRoute mounts only the protected GET /admin/content/drafts endpoint.
@@ -116,6 +119,32 @@ func (h *Handler) listByKind(c *fiber.Ctx, kind Kind) error {
 	}
 
 	return c.Status(fiber.StatusOK).JSON(ToPublicContentResponses(items))
+}
+
+func (h *Handler) DeleteContent(c *fiber.Ctx) error {
+	id := strings.TrimSpace(c.Params("id"))
+	if id == "" {
+		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+			"error": "content id is required",
+		})
+	}
+
+	// Optional: if your IDs are UUIDs, validate format here and return 400 if invalid.
+	// if _, err := uuid.Parse(id); err != nil { ... }
+
+	_, err := h.repo.DeleteContent(c.Context(), id) // match your handler's repo field & method name
+	if err != nil {
+		if errors.Is(err, sql.ErrNoRows) { // or your package's ErrNotFound
+			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
+				"error": "content not found",
+			})
+		}
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "failed to delete content",
+		})
+	}
+
+	return c.SendStatus(fiber.StatusNoContent)
 }
 
 // ListDrafts handles GET /api/admin/content/drafts.
