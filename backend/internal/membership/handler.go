@@ -57,20 +57,30 @@ type PlanResponse struct {
 
 // UpdatePlanRequest defines the payload for directors to edit pass duration and fee.
 type UpdatePlanRequest struct {
+	PlanCode     string `json:"planCode,omitempty"`
 	Name         string `json:"name"`
 	DurationDays int    `json:"durationDays"`
 	PricePaisa   int64  `json:"pricePaisa"`
 	Description  string `json:"description"`
 }
 
+// ServiceAPI defines the domain operations consumed by the membership HTTP handler.
+type ServiceAPI interface {
+	PurchaseOrRenewPass(ctx context.Context, userID uuid.UUID, planType PlanType, idempotencyKey string) (*Membership, error)
+	GetUserSummary(ctx context.Context, userID uuid.UUID) (*UserMembershipSummary, error)
+	ListAllMemberships(ctx context.Context, limit, offset int) ([]*Membership, error)
+	GetDefaultPlan(ctx context.Context) (*GymMembershipPlan, error)
+	UpdatePlan(ctx context.Context, planCode string, name string, durationDays int, pricePaisa int64, description string, directorID uuid.UUID) (*GymMembershipPlan, error)
+}
+
 // Handler provides HTTP endpoints for gym membership operations.
 type Handler struct {
-	service      *Service
+	service      ServiceAPI
 	queryTimeout time.Duration
 }
 
 // NewHandler constructs a new Handler.
-func NewHandler(service *Service, queryTimeout time.Duration) *Handler {
+func NewHandler(service ServiceAPI, queryTimeout time.Duration) *Handler {
 	if queryTimeout <= 0 {
 		queryTimeout = 5 * time.Second
 	}
@@ -154,7 +164,7 @@ func (h *Handler) GetMySummary(c *fiber.Ctx) error {
 		})
 	}
 
-	var historyResp []*MembershipResponse
+	historyResp := make([]*MembershipResponse, 0, len(summary.History))
 	for _, m := range summary.History {
 		historyResp = append(historyResp, toResponse(m))
 	}
@@ -192,18 +202,13 @@ func (h *Handler) PurchasePass(c *fiber.Ctx) error {
 		})
 	}
 
-	rawPlan := req.PlanType
+	rawPlan := strings.TrimSpace(req.PlanType)
 	if rawPlan == "" {
-		rawPlan = req.Plan
+		rawPlan = strings.TrimSpace(req.Plan)
 	}
-	plan := PlanType(rawPlan)
+	plan := PlanType(strings.ToUpper(rawPlan))
 	if plan == "" {
 		plan = PlanTypeStandard30Day
-	}
-	if plan != PlanTypeStandard30Day {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "invalid plan type; currently supported: STANDARD_30_DAY",
-		})
 	}
 
 	idemKey := strings.TrimSpace(req.IdempotencyKey)
@@ -241,6 +246,9 @@ func (h *Handler) PurchasePass(c *fiber.Ctx) error {
 
 // ListMembershipsAdmin handles GET /api/admin/memberships.
 func (h *Handler) ListMembershipsAdmin(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	c.Set("Pragma", "no-cache")
+
 	limit, _ := strconv.Atoi(c.Query("limit", "50"))
 	offset, _ := strconv.Atoi(c.Query("offset", "0"))
 
@@ -254,7 +262,7 @@ func (h *Handler) ListMembershipsAdmin(c *fiber.Ctx) error {
 		})
 	}
 
-	var resp []*MembershipResponse
+	resp := make([]*MembershipResponse, 0, len(list))
 	for _, m := range list {
 		resp = append(resp, toResponse(m))
 	}
@@ -307,8 +315,13 @@ func (h *Handler) UpdatePlan(c *fiber.Ctx) error {
 	ctx, cancel := context.WithTimeout(c.Context(), h.queryTimeout)
 	defer cancel()
 
-	updated, err := h.service.UpdatePlan(ctx, string(PlanTypeStandard30Day), req.Name, req.DurationDays, req.PricePaisa, req.Description, principal.User.ID)
+	updated, err := h.service.UpdatePlan(ctx, req.PlanCode, req.Name, req.DurationDays, req.PricePaisa, req.Description, principal.User.ID)
 	if err != nil {
+		if errors.Is(err, ErrInvalidPlanDuration) || errors.Is(err, ErrNegativePlanFee) {
+			return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
+				"error": err.Error(),
+			})
+		}
 		if errors.Is(err, ErrPlanNotFound) {
 			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
 				"error": "membership plan not found",

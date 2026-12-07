@@ -27,6 +27,7 @@ type Repository interface {
 	GetDefaultPlan(ctx context.Context) (*GymMembershipPlan, error)
 	GetDefaultPlanTx(ctx context.Context, tx pgx.Tx) (*GymMembershipPlan, error)
 	UpdatePlan(ctx context.Context, planCode string, name string, durationDays int, pricePaisa int64, description string, updatedBy uuid.UUID) (*GymMembershipPlan, error)
+	UpdatePlanTx(ctx context.Context, tx pgx.Tx, planCode string, name string, durationDays int, pricePaisa int64, description string, updatedBy uuid.UUID) (*GymMembershipPlan, error)
 	ListPlans(ctx context.Context) ([]*GymMembershipPlan, error)
 }
 
@@ -181,7 +182,7 @@ func (r *PostgresRepository) ListMembershipsByUserID(ctx context.Context, userID
 	}
 	defer rows.Close()
 
-	var result []*Membership
+	result := make([]*Membership, 0)
 	for rows.Next() {
 		var m Membership
 		if err := rows.Scan(
@@ -229,7 +230,7 @@ func (r *PostgresRepository) ListAllMemberships(ctx context.Context, limit, offs
 	}
 	defer rows.Close()
 
-	var result []*Membership
+	result := make([]*Membership, 0)
 	for rows.Next() {
 		var m Membership
 		if err := rows.Scan(
@@ -408,6 +409,19 @@ func (r *PostgresRepository) GetActivePlanTx(ctx context.Context, tx pgx.Tx, pla
 
 // UpdatePlan updates name, duration, price, and description for a plan code.
 func (r *PostgresRepository) UpdatePlan(ctx context.Context, planCode string, name string, durationDays int, pricePaisa int64, description string, updatedBy uuid.UUID) (*GymMembershipPlan, error) {
+	return r.updatePlanRow(ctx, r.pool, planCode, name, durationDays, pricePaisa, description, updatedBy)
+}
+
+// UpdatePlanTx updates a plan within an open transaction so caller can write atomic audit logs.
+func (r *PostgresRepository) UpdatePlanTx(ctx context.Context, tx pgx.Tx, planCode string, name string, durationDays int, pricePaisa int64, description string, updatedBy uuid.UUID) (*GymMembershipPlan, error) {
+	return r.updatePlanRow(ctx, tx, planCode, name, durationDays, pricePaisa, description, updatedBy)
+}
+
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+func (r *PostgresRepository) updatePlanRow(ctx context.Context, q rowQuerier, planCode string, name string, durationDays int, pricePaisa int64, description string, updatedBy uuid.UUID) (*GymMembershipPlan, error) {
 	const query = `
 		UPDATE giki_sports.gym_membership_plans
 		SET name = CASE WHEN length(trim($2)) > 0 THEN trim($2) ELSE name END,
@@ -420,7 +434,7 @@ func (r *PostgresRepository) UpdatePlan(ctx context.Context, planCode string, na
 		RETURNING id, plan_code, name, duration_days, price_paisa, is_active, COALESCE(description, ''), created_at, updated_at, updated_by;
 	`
 	var p GymMembershipPlan
-	err := r.pool.QueryRow(ctx, query, planCode, name, durationDays, pricePaisa, description, updatedBy).Scan(
+	err := q.QueryRow(ctx, query, planCode, name, durationDays, pricePaisa, description, updatedBy).Scan(
 		&p.ID,
 		&p.PlanCode,
 		&p.Name,
@@ -454,7 +468,7 @@ func (r *PostgresRepository) ListPlans(ctx context.Context) ([]*GymMembershipPla
 	}
 	defer rows.Close()
 
-	var result []*GymMembershipPlan
+	result := make([]*GymMembershipPlan, 0)
 	for rows.Next() {
 		var p GymMembershipPlan
 		if err := rows.Scan(

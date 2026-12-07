@@ -293,4 +293,85 @@ func TestHandler_HoldAndReleaseSlot(t *testing.T) {
 			t.Errorf("expected status AVAILABLE, got %s", relResp.Status)
 		}
 	})
+
+	t.Run("hold on inactive facility returns 409 Conflict", func(t *testing.T) {
+		repo.facilities[0].Status = "maintenance"
+		defer func() { repo.facilities[0].Status = "active" }()
+
+		req := httptest.NewRequest("POST", "/api/padel/slots/"+slotID.String()+"/hold", nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if resp.StatusCode != http.StatusConflict {
+			t.Errorf("expected 409 Conflict for unavailable facility, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("ListMyBookings requires auth and returns non-nil empty array", func(t *testing.T) {
+		reqUnauth := httptest.NewRequest("GET", "/api/padel/bookings/me", nil)
+		respUnauth, _ := unauthApp.Test(reqUnauth)
+		if respUnauth.StatusCode != http.StatusUnauthorized {
+			t.Errorf("expected 401 for unauthenticated ListMyBookings, got %d", respUnauth.StatusCode)
+		}
+
+		reqAuth := httptest.NewRequest("GET", "/api/padel/bookings/me", nil)
+		respAuth, err := app.Test(reqAuth)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if respAuth.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", respAuth.StatusCode)
+		}
+		if respAuth.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control: no-store, got %q", respAuth.Header.Get("Cache-Control"))
+		}
+		var out []UserBookingDTO
+		if err := json.NewDecoder(respAuth.Body).Decode(&out); err != nil {
+			t.Fatalf("failed to decode JSON array: %v", err)
+		}
+		if out == nil || len(out) != 0 {
+			t.Errorf("expected empty non-nil slice, got %#v", out)
+		}
+	})
+
+	t.Run("ListAdminBookings filters status and validates query params", func(t *testing.T) {
+		repo.adminBookings = []AdminBookingDTO{
+			{BookingID: uuid.New().String(), Status: "CONFIRMED"},
+			{BookingID: uuid.New().String(), Status: "CANCELLED"},
+		}
+		defer func() { repo.adminBookings = nil }()
+
+		reqInvalidStatus := httptest.NewRequest("GET", "/api/admin/padel/bookings?status=BOGUS", nil)
+		respBad, _ := app.Test(reqInvalidStatus)
+		if respBad.StatusCode != http.StatusBadRequest {
+			t.Errorf("expected 400 on invalid status filter, got %d", respBad.StatusCode)
+		}
+
+		reqInvalidDate := httptest.NewRequest("GET", "/api/admin/padel/bookings?date=20-11-2026", nil)
+		respBadDate, _ := app.Test(reqInvalidDate)
+		if respBadDate.StatusCode != http.StatusBadRequest {
+			t.Errorf("expected 400 on invalid date filter, got %d", respBadDate.StatusCode)
+		}
+
+		reqInvalidLimit := httptest.NewRequest("GET", "/api/admin/padel/bookings?limit=500", nil)
+		respBadLimit, _ := app.Test(reqInvalidLimit)
+		if respBadLimit.StatusCode != http.StatusBadRequest {
+			t.Errorf("expected 400 on out-of-range limit, got %d", respBadLimit.StatusCode)
+		}
+
+		reqFiltered := httptest.NewRequest("GET", "/api/admin/padel/bookings?status=confirmed", nil)
+		respOK, err := app.Test(reqFiltered)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		if respOK.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", respOK.StatusCode)
+		}
+		var out []AdminBookingDTO
+		_ = json.NewDecoder(respOK.Body).Decode(&out)
+		if len(out) != 1 || out[0].Status != "CONFIRMED" {
+			t.Errorf("expected 1 CONFIRMED booking, got %+v", out)
+		}
+	})
 }

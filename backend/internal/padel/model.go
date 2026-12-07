@@ -29,6 +29,7 @@ const (
 
 var (
 	ErrInvalidStatus         = errors.New("invalid slot status")
+	ErrInvalidBookingStatus  = errors.New("invalid booking status filter")
 	ErrInvalidTimeRange      = errors.New("start time must be strictly before end time")
 	ErrNegativePrice         = errors.New("slot price cannot be negative")
 	ErrInconsistentHold      = errors.New("held slots require both holder ID and hold expiration timestamp")
@@ -42,6 +43,7 @@ var (
 	ErrIdempotencyConflict   = errors.New("idempotency key reused with mismatched parameters")
 	ErrBlankIdempotencyKey   = errors.New("idempotency key cannot be blank")
 	ErrFacilityNotFound      = errors.New("facility not found or inactive")
+	ErrFacilityUnavailable   = errors.New("facility is currently unavailable for booking (maintenance, closed, or reserved)")
 	ErrInvalidDate           = errors.New("invalid date format, expected YYYY-MM-DD")
 	ErrInvalidSlotDuration   = errors.New("slot duration must be positive and evenly divide the operating window")
 	ErrInvalidOperatingHours = errors.New("start hour must be before end hour")
@@ -57,10 +59,29 @@ var (
 // DefaultHoldDuration defines the strict 5-minute temporary reservation window (FR-03).
 const DefaultHoldDuration = 5 * time.Minute
 
+// IsFacilityOperational reports whether a facility with the given persisted status and
+// optional status_until expiration is currently open for reservations at instant now.
+func IsFacilityOperational(status string, statusUntil *time.Time, now time.Time) bool {
+	if strings.EqualFold(strings.TrimSpace(status), "active") {
+		return true
+	}
+	return statusUntil != nil && !now.Before(*statusUntil)
+}
+
 // IsValidSlotStatus checks if a given string corresponds to a valid SlotStatus.
 func IsValidSlotStatus(s string) bool {
 	switch SlotStatus(strings.ToUpper(strings.TrimSpace(s))) {
 	case SlotStatusAvailable, SlotStatusHeld, SlotStatusBooked, SlotStatusBlocked:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidBookingStatus checks if a given string corresponds to a valid BookingStatus.
+func IsValidBookingStatus(s string) bool {
+	switch BookingStatus(strings.ToUpper(strings.TrimSpace(s))) {
+	case BookingStatusConfirmed, BookingStatusCheckedIn, BookingStatusCancelled:
 		return true
 	default:
 		return false

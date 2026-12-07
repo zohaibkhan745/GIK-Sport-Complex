@@ -956,5 +956,45 @@ func TestContentHTTP_Integration(t *testing.T) {
 		if !foundInPublic {
 			t.Errorf("published announcement %s was not found in public announcements feed!", pubDraft.ID)
 		}
+
+		// 12. Delete pubDraft via DELETE /api/admin/content/:id
+		reqDelUnauth := httptest.NewRequest("DELETE", "/api/admin/content/"+pubDraft.ID.String(), nil)
+		reqDelUnauth.Header.Set("Origin", "http://127.0.0.1:5173")
+		respDelUnauth, _ := app.Test(reqDelUnauth)
+		respDelUnauth.Body.Close()
+		if respDelUnauth.StatusCode != http.StatusUnauthorized {
+			t.Errorf("expected 401 for unauthenticated delete, got %d", respDelUnauth.StatusCode)
+		}
+
+		reqDelStudent := httptest.NewRequest("DELETE", "/api/admin/content/"+pubDraft.ID.String(), nil)
+		reqDelStudent.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqDelStudent.AddCookie(&http.Cookie{Name: "giki_session", Value: studentCookie})
+		respDelStudent, _ := app.Test(reqDelStudent)
+		respDelStudent.Body.Close()
+		if respDelStudent.StatusCode != http.StatusForbidden {
+			t.Errorf("expected 403 for student delete, got %d", respDelStudent.StatusCode)
+		}
+
+		reqDelDir := httptest.NewRequest("DELETE", "/api/admin/content/"+pubDraft.ID.String(), nil)
+		reqDelDir.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqDelDir.AddCookie(&http.Cookie{Name: "giki_session", Value: directorCookie})
+		respDelDir, err := app.Test(reqDelDir)
+		if err != nil {
+			t.Fatalf("director delete failed: %v", err)
+		}
+		respDelDir.Body.Close()
+		if respDelDir.StatusCode != http.StatusNoContent {
+			t.Fatalf("expected 204 No Content on director delete, got %d", respDelDir.StatusCode)
+		}
+
+		// Re-delete must return 404 Not Found
+		reqDelAgain := httptest.NewRequest("DELETE", "/api/admin/content/"+pubDraft.ID.String(), nil)
+		reqDelAgain.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqDelAgain.AddCookie(&http.Cookie{Name: "giki_session", Value: directorCookie})
+		respDelAgain, _ := app.Test(reqDelAgain)
+		respDelAgain.Body.Close()
+		if respDelAgain.StatusCode != http.StatusNotFound {
+			t.Errorf("expected 404 Not Found on repeat delete, got %d", respDelAgain.StatusCode)
+		}
 	})
 }

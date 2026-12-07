@@ -28,6 +28,7 @@ type fakeContentRepo struct {
 	getDraftErr      error
 	updateDraftErr   error
 	publishDraftErr  error
+	deleteContentErr error
 	observedDeadline time.Time
 	hasDeadline      bool
 	capturedAudit    content.AuditParams
@@ -200,6 +201,24 @@ func (f *fakeContentRepo) PublishDraft(ctx context.Context, id uuid.UUID, audit 
 		ImageURLs:   d.ImageURLs,
 		PublishedAt: now,
 	}, nil
+}
+
+func (f *fakeContentRepo) DeleteContent(ctx context.Context, id uuid.UUID, audit content.AuditParams) (*content.Draft, error) {
+	dl, ok := ctx.Deadline()
+	f.hasDeadline = ok
+	f.observedDeadline = dl
+	f.capturedAudit = audit
+
+	if f.deleteContentErr != nil {
+		return nil, f.deleteContentErr
+	}
+
+	d, ok := f.drafts[id]
+	if !ok {
+		return nil, &content.DraftNotFoundError{ID: id}
+	}
+	delete(f.drafts, id)
+	return d, nil
 }
 
 func setupTestApp(repo content.Repository, timeout time.Duration) *fiber.App {
@@ -1475,4 +1494,135 @@ func TestHandler_PublicContent_RejectsDirectWrites(t *testing.T) {
 				writeReq.method, writeReq.path, resp.StatusCode)
 		}
 	}
+}
+
+// -----------------------------------------------------------------------------
+// Content Deletion Tests
+// -----------------------------------------------------------------------------
+
+func TestHandler_DeleteContent(t *testing.T) {
+	t.Run("deletes existing content item and records actor audit", func(t *testing.T) {
+		itemID := uuid.New()
+		principal := samplePrincipal(user.RoleSportsDirector)
+		fake := &fakeContentRepo{
+			drafts: map[uuid.UUID]*content.Draft{
+				itemID: {
+					ID:        itemID,
+					Kind:      content.KindAnnouncement,
+					Title:     strPtr("Pool Closure"),
+					Content:   strPtr("Closed Friday"),
+					Status:    "published",
+					CreatorID: principal.User.ID,
+				},
+			},
+		}
+		app := setupDraftTestApp(fake, 3*time.Second, principal)
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/"+itemID.String(), nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected app.Test error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusNoContent {
+			t.Fatalf("expected HTTP 204, got %d", resp.StatusCode)
+		}
+		if resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control: no-store, got %q", resp.Header.Get("Cache-Control"))
+		}
+		if !fake.hasDeadline {
+			t.Error("expected bounded context deadline passed to repository")
+		}
+		if fake.capturedAudit.ActorID != principal.User.ID {
+			t.Errorf("expected actor ID %s, got %s", principal.User.ID, fake.capturedAudit.ActorID)
+		}
+		if _, exists := fake.drafts[itemID]; exists {
+			t.Error("expected item to be removed from repository")
+		}
+	})
+
+	t.Run("rejects invalid UUID with 400", func(t *testing.T) {
+		fake := &fakeContentRepo{}
+		app := setupDraftTestApp(fake, 3*time.Second, samplePrincipal(user.RoleSportsDirector))
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/not-a-uuid", nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusBadRequest {
+			t.Errorf("expected HTTP 400, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("rejects missing principal with 401", func(t *testing.T) {
+		fake := &fakeContentRepo{}
+		app := setupDraftTestApp(fake, 3*time.Second, nil)
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/"+uuid.New().String(), nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusUnauthorized {
+			t.Errorf("expected HTTP 401, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("returns 404 when content item does not exist", func(t *testing.T) {
+		fake := &fakeContentRepo{drafts: map[uuid.UUID]*content.Draft{}}
+		app := setupDraftTestApp(fake, 3*time.Second, samplePrincipal(user.RoleSportsDirector))
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/"+uuid.New().String(), nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusNotFound {
+			t.Errorf("expected HTTP 404, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("maps context deadline exceeded to 503", func(t *testing.T) {
+		fake := &fakeContentRepo{deleteContentErr: context.DeadlineExceeded}
+		app := setupDraftTestApp(fake, 3*time.Second, samplePrincipal(user.RoleSportsDirector))
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/"+uuid.New().String(), nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusServiceUnavailable {
+			t.Errorf("expected HTTP 503, got %d", resp.StatusCode)
+		}
+	})
+
+	t.Run("sanitizes internal error as 500 without leaking details", func(t *testing.T) {
+		fake := &fakeContentRepo{deleteContentErr: errors.New("pgx: secret_dsn_leak")}
+		app := setupDraftTestApp(fake, 3*time.Second, samplePrincipal(user.RoleSportsDirector))
+
+		req := httptest.NewRequest("DELETE", "/api/admin/content/"+uuid.New().String(), nil)
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusInternalServerError {
+			t.Errorf("expected HTTP 500, got %d", resp.StatusCode)
+		}
+		body, _ := io.ReadAll(resp.Body)
+		if strings.Contains(string(body), "secret_dsn_leak") {
+			t.Errorf("error body leaked internal error details: %s", string(body))
+		}
+	})
 }

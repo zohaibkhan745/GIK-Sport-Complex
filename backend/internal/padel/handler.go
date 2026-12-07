@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"log"
+	"strconv"
 	"strings"
 	"time"
 
@@ -33,9 +34,14 @@ func NewHandler(service *Service, queryTimeout time.Duration) *Handler {
 }
 
 // RegisterPublicRoutes mounts public, read-only padel endpoints on the supplied Fiber router.
-func (h *Handler) RegisterPublicRoutes(router fiber.Router) {
+// Optional auth middleware may be supplied for GET /padel/slots so authenticated viewers receive isHeldByMe.
+func (h *Handler) RegisterPublicRoutes(router fiber.Router, optionalAuth ...fiber.Handler) {
 	router.Get("/padel/facilities", h.ListFacilities)
-	router.Get("/padel/slots", h.GetSlots)
+
+	slotHandlers := make([]fiber.Handler, 0, len(optionalAuth)+1)
+	slotHandlers = append(slotHandlers, optionalAuth...)
+	slotHandlers = append(slotHandlers, h.GetSlots)
+	router.Get("/padel/slots", slotHandlers...)
 }
 
 // RegisterAuthenticatedRoutes mounts protected endpoints requiring an authenticated session.
@@ -44,6 +50,7 @@ func (h *Handler) RegisterAuthenticatedRoutes(
 	requireOrigin fiber.Handler,
 	requireAuth fiber.Handler,
 ) {
+	router.Get("/padel/bookings/me", requireAuth, h.ListMyBookings)
 	router.Post("/padel/slots/:id/hold", requireOrigin, requireAuth, h.HoldSlot)
 	router.Post("/padel/slots/:id/release-hold", requireOrigin, requireAuth, h.ReleaseHold)
 	router.Post("/padel/checkout", requireOrigin, requireAuth, h.Checkout)
@@ -57,6 +64,7 @@ func (h *Handler) RegisterAdminRoutes(
 	requireAuth fiber.Handler,
 	requireRole fiber.Handler,
 ) {
+	router.Get("/admin/padel/bookings", requireAuth, requireRole, h.ListAdminBookings)
 	router.Post("/admin/padel/slots/generate", requireOrigin, requireAuth, requireRole, h.GenerateSlots)
 	router.Patch("/admin/padel/slots/:id", requireOrigin, requireAuth, requireRole, h.UpdateSlot)
 	router.Post("/padel/bookings/verify-ticket", requireOrigin, requireAuth, requireRole, h.VerifyTicket)
@@ -237,6 +245,14 @@ func (h *Handler) UpdateSlot(c *fiber.Ctx) error {
 	updatedSlot, err := h.service.UpdateSlot(ctx, slotID, req)
 	if err != nil {
 		switch {
+		case errors.Is(err, ErrFacilityUnavailable):
+			return c.Status(fiber.StatusConflict).JSON(ErrorResponse{
+				Error: ErrFacilityUnavailable.Error(),
+			})
+		case errors.Is(err, ErrFacilityNotFound):
+			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
+				Error: "facility not found",
+			})
 		case errors.Is(err, ErrSlotNotFound):
 			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
 				Error: "slot not found",
@@ -298,6 +314,14 @@ func (h *Handler) HoldSlot(c *fiber.Ctx) error {
 		case errors.Is(err, ErrSlotUnavailable):
 			return c.Status(fiber.StatusConflict).JSON(ErrorResponse{
 				Error: "slot is not available for booking",
+			})
+		case errors.Is(err, ErrFacilityUnavailable):
+			return c.Status(fiber.StatusConflict).JSON(ErrorResponse{
+				Error: ErrFacilityUnavailable.Error(),
+			})
+		case errors.Is(err, ErrFacilityNotFound):
+			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
+				Error: "facility not found",
 			})
 		case errors.Is(err, ErrSlotNotFound):
 			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
@@ -402,6 +426,14 @@ func (h *Handler) Checkout(c *fiber.Ctx) error {
 		case errors.Is(err, ErrBlankIdempotencyKey):
 			return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
 				Error: "idempotency key cannot be blank",
+			})
+		case errors.Is(err, ErrFacilityUnavailable):
+			return c.Status(fiber.StatusConflict).JSON(ErrorResponse{
+				Error: ErrFacilityUnavailable.Error(),
+			})
+		case errors.Is(err, ErrFacilityNotFound):
+			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
+				Error: "facility not found",
 			})
 		case errors.Is(err, ErrSlotNotFound):
 			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
@@ -574,4 +606,105 @@ func (h *Handler) CancelBooking(c *fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusOK).JSON(resp)
+}
+
+func parsePageParams(c *fiber.Ctx) (int, int, error) {
+	limit := 50
+	if raw := strings.TrimSpace(c.Query("limit")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 1 || v > 100 {
+			return 0, 0, errors.New("limit must be an integer between 1 and 100")
+		}
+		limit = v
+	}
+	offset := 0
+	if raw := strings.TrimSpace(c.Query("offset")); raw != "" {
+		v, err := strconv.Atoi(raw)
+		if err != nil || v < 0 {
+			return 0, 0, errors.New("offset must be a non-negative integer")
+		}
+		offset = v
+	}
+	return limit, offset, nil
+}
+
+// ListMyBookings handles GET /api/padel/bookings/me.
+// Strictly scoped to the authenticated principal's user ID (QR-02).
+func (h *Handler) ListMyBookings(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	c.Set("Pragma", "no-cache")
+
+	principal, ok := authentication.GetPrincipal(c)
+	if !ok || principal == nil || principal.User == nil || principal.User.ID == uuid.Nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(ErrorResponse{
+			Error: "unauthorized: authentication required",
+		})
+	}
+
+	limit, offset, err := parsePageParams(c)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+			Error: err.Error(),
+		})
+	}
+
+	ctx, cancel := requestContext(c, h.queryTimeout)
+	defer cancel()
+
+	bookings, err := h.service.ListUserBookings(ctx, principal.User.ID, limit, offset)
+	if err != nil {
+		if errors.Is(err, context.DeadlineExceeded) {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(ErrorResponse{
+				Error: "service unavailable: request timed out",
+			})
+		}
+		log.Printf("[ERROR] Failed to list bookings for user %s: %v", principal.User.ID, err)
+		return c.Status(fiber.StatusInternalServerError).JSON(ErrorResponse{
+			Error: "internal server error",
+		})
+	}
+
+	return c.Status(fiber.StatusOK).JSON(bookings)
+}
+
+// ListAdminBookings handles GET /api/admin/padel/bookings (Sports Director / Super Admin).
+// Supports optional ?status=CONFIRMED|CHECKED_IN|CANCELLED, ?date=YYYY-MM-DD, ?limit, and ?offset.
+func (h *Handler) ListAdminBookings(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	c.Set("Pragma", "no-cache")
+
+	limit, offset, err := parsePageParams(c)
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+			Error: err.Error(),
+		})
+	}
+
+	ctx, cancel := requestContext(c, h.queryTimeout)
+	defer cancel()
+
+	bookings, err := h.service.ListAdminBookings(ctx, c.Query("status"), c.Query("date"), limit, offset)
+	if err != nil {
+		switch {
+		case errors.Is(err, ErrInvalidBookingStatus):
+			return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+				Error: "invalid status filter: expected CONFIRMED, CHECKED_IN, or CANCELLED",
+			})
+		case errors.Is(err, ErrInvalidDate):
+			return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+				Error: "invalid date parameter: expected format YYYY-MM-DD",
+			})
+		case errors.Is(err, context.DeadlineExceeded):
+			return c.Status(fiber.StatusServiceUnavailable).JSON(ErrorResponse{
+				Error: "service unavailable: request timed out",
+			})
+		default:
+			log.Printf("[ERROR] Failed to list admin padel bookings: %v", err)
+			return c.Status(fiber.StatusInternalServerError).JSON(ErrorResponse{
+				Error: "internal server error",
+			})
+		}
+	}
+
+	return c.Status(fiber.StatusOK).JSON(bookings)
 }

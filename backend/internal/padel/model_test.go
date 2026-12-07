@@ -169,3 +169,38 @@ func TestSlot_Validate(t *testing.T) {
 		}
 	})
 }
+
+func TestIsFacilityOperational(t *testing.T) {
+	now := time.Date(2026, 11, 15, 12, 0, 0, 0, time.UTC)
+	future := now.Add(1 * time.Hour)
+	past := now.Add(-1 * time.Minute)
+	exact := now
+
+	cases := []struct {
+		name        string
+		status      string
+		statusUntil *time.Time
+		expected    bool
+	}{
+		{"active status is operational", "active", nil, true},
+		{"active uppercase with spaces is operational", " ACTIVE ", nil, true},
+		{"maintenance without statusUntil is unavailable", "maintenance", nil, false},
+		{"closed without statusUntil is unavailable", "closed", nil, false},
+		{"reserved without statusUntil is unavailable", "reserved", nil, false},
+		{"maintenance with future statusUntil is unavailable", "maintenance", &future, false},
+		{"reserved with future statusUntil is unavailable", "reserved", &future, false},
+		{"maintenance with exact statusUntil has auto-reverted", "maintenance", &exact, true},
+		{"closed with elapsed statusUntil has auto-reverted", "closed", &past, true},
+		{"reserved with elapsed statusUntil has auto-reverted", "reserved", &past, true},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got := IsFacilityOperational(tc.status, tc.statusUntil, now)
+			if got != tc.expected {
+				t.Errorf("IsFacilityOperational(%q, %v, %v) = %v; want %v",
+					tc.status, tc.statusUntil, now, got, tc.expected)
+			}
+		})
+	}
+}

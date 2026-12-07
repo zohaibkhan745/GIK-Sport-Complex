@@ -5,11 +5,6 @@ import {
   type Schedule,
   type UpdateScheduleInput,
   type CreateScheduleInput,
-  type AchievementPost,
-  type CreateAchievementPostInput,
-  type Slot,
-  type Booking,
-  type CreateBookingInput,
   type AuthUser,
   type DraftSummary,
   type DraftFilterKind,
@@ -242,34 +237,6 @@ export const api = {
     );
   },
 
-  // -- Slots & bookings (Legacy JSON Storage) --------------------------------
-  getSlots: (facilitySlug: string, options?: RequestOptions) =>
-    request<Slot[]>(`/facilities/${encodeURIComponent(facilitySlug)}/slots`, {
-      signal: options?.signal,
-    }),
-
-  createBooking: (input: CreateBookingInput, options?: RequestOptions) =>
-    request<Booking>("/bookings", {
-      method: "POST",
-      body: JSON.stringify(input),
-      signal: options?.signal,
-    }),
-
-  // -- Achievements / posts (Legacy JSON Storage) ----------------------------
-  getAchievements: (options?: RequestOptions) =>
-    request<AchievementPost[]>("/achievements", { signal: options?.signal }),
-
-  createAchievement: (input: CreateAchievementPostInput, options?: RequestOptions) => {
-    const form = new FormData();
-    form.append("caption", input.caption);
-    if (input.photo) form.append("photo", input.photo);
-    return request<AchievementPost>("/achievements", {
-      method: "POST",
-      body: form,
-      signal: options?.signal,
-    });
-  },
-
   // -- Content Drafts (Administrative List - Step 10I) ----------------------
   listDrafts: async (
     kind?: DraftFilterKind,
@@ -422,7 +389,7 @@ export const api = {
     options?: RequestOptions
   ): Promise<PadelSlotsResponse> => {
     const params = new URLSearchParams({ date });
-    if (facilityId) params.append("facility_id", facilityId);
+    if (facilityId) params.append("facilityId", facilityId);
     const raw = await request<unknown>(`/padel/slots?${params.toString()}`, {
       signal: options?.signal,
     });
@@ -456,8 +423,8 @@ export const api = {
     return request<PadelCheckoutResponse>("/padel/checkout", {
       method: "POST",
       body: JSON.stringify({
-        slot_id: input.slotId,
-        idempotency_key: input.idempotencyKey,
+        slotId: input.slotId,
+        idempotencyKey: input.idempotencyKey,
       }),
       signal: options?.signal,
     });
@@ -492,12 +459,12 @@ export const api = {
 
   generatePadelSlots: async (
     input: {
-      facility_id: string;
+      facilityId: string;
       date: string;
-      start_hour?: number;
-      end_hour?: number;
-      slot_duration_minutes?: number;
-      price_paisa?: string;
+      startHour?: number;
+      endHour?: number;
+      slotDurationMinutes?: number;
+      pricePaisa?: string;
     },
     options?: RequestOptions
   ): Promise<unknown> => {

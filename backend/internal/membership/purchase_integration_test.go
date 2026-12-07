@@ -629,4 +629,27 @@ func TestHTTP_MembershipEndpoints_Integration(t *testing.T) {
 	if len(adminList) != 1 {
 		t.Fatalf("expected 1 membership in admin list, got %d", len(adminList))
 	}
+
+	// 7. PATCH /api/admin/membership/plan updates plan and records audit log atomically
+	planPayload := `{"name":"Pro Gym Pass","durationDays":30,"pricePaisa":350000,"description":"Updated gym access"}`
+	reqUpdatePlan := httptest.NewRequest(http.MethodPatch, "/api/admin/membership/plan", bytes.NewBufferString(planPayload))
+	reqUpdatePlan.Header.Set("Content-Type", "application/json")
+	reqUpdatePlan.Header.Set("Origin", "http://127.0.0.1:5173")
+	reqUpdatePlan.AddCookie(&http.Cookie{Name: "giki_session", Value: directorToken})
+	respPlan, err := app.Test(reqUpdatePlan)
+	if err != nil || respPlan.StatusCode != http.StatusOK {
+		t.Fatalf("expected 200 updating membership plan, got %d (err=%v)", respPlan.StatusCode, err)
+	}
+	respPlan.Body.Close()
+
+	var planAuditCount int
+	if err := pool.QueryRow(ctx, `
+		SELECT count(*) FROM giki_sports.audit_logs
+		WHERE actor_id = $1 AND action = 'membership.plan_update' AND target_type = 'gym_membership_plan';
+	`, directorID).Scan(&planAuditCount); err != nil {
+		t.Fatalf("failed to query plan update audit log: %v", err)
+	}
+	if planAuditCount != 1 {
+		t.Errorf("expected 1 membership.plan_update audit log entry, got %d", planAuditCount)
+	}
 }

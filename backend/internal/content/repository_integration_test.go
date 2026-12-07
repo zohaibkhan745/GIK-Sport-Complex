@@ -1519,5 +1519,75 @@ func TestContentRepository_ListDrafts(t *testing.T) {
 	}
 }
 
+func TestPostgresRepository_DeleteContent_AuditedAndAtomic(t *testing.T) {
+	pool, teardown := setupDisposableDB(t)
+	defer teardown()
+
+	repo := content.NewRepository(pool)
+	ctx := context.Background()
+	authorID := insertTestAuthor(t, pool)
+
+	// Create and publish an announcement
+	draft, err := repo.CreateDraft(ctx, content.CreateDraftInput{
+		Kind:    content.KindAnnouncement,
+		Title:   content.StringPtr("Old Notice"),
+		Content: content.StringPtr("Will be deleted"),
+	}, content.AuditParams{ActorID: authorID})
+	if err != nil {
+		t.Fatalf("failed to create draft: %v", err)
+	}
+	if _, err := repo.PublishDraft(ctx, draft.ID, content.AuditParams{ActorID: authorID}); err != nil {
+		t.Fatalf("failed to publish draft: %v", err)
+	}
+
+	// 1. Forced audit failure via non-existent actor ID must roll back DELETE
+	_, err = repo.DeleteContent(ctx, draft.ID, content.AuditParams{ActorID: uuid.New()})
+	if err == nil {
+		t.Fatal("expected error on forced audit FK violation, got nil")
+	}
+
+	var countAfterRollback int
+	if err := pool.QueryRow(ctx, `SELECT count(*) FROM giki_sports.content_items WHERE id = $1;`, draft.ID).Scan(&countAfterRollback); err != nil {
+		t.Fatalf("failed to query content count: %v", err)
+	}
+	if countAfterRollback != 1 {
+		t.Fatalf("expected content item to be preserved after rollback, got count=%d", countAfterRollback)
+	}
+
+	// 2. Valid delete removes row and writes content.delete audit record
+	deleted, err := repo.DeleteContent(ctx, draft.ID, content.AuditParams{
+		ActorID:   authorID,
+		IPAddress: "127.0.0.1",
+		UserAgent: "integration-test",
+	})
+	if err != nil {
+		t.Fatalf("DeleteContent failed: %v", err)
+	}
+	if deleted.ID != draft.ID {
+		t.Errorf("expected deleted ID %s, got %s", draft.ID, deleted.ID)
+	}
+
+	var countAfterDelete int
+	_ = pool.QueryRow(ctx, `SELECT count(*) FROM giki_sports.content_items WHERE id = $1;`, draft.ID).Scan(&countAfterDelete)
+	if countAfterDelete != 0 {
+		t.Errorf("expected content item to be deleted, got count=%d", countAfterDelete)
+	}
+
+	var auditCount int
+	_ = pool.QueryRow(ctx, `
+		SELECT count(*) FROM giki_sports.audit_logs
+		WHERE actor_id = $1 AND action = 'content.delete' AND target_type = 'content_item' AND target_id = $2;
+	`, authorID, draft.ID).Scan(&auditCount)
+	if auditCount != 1 {
+		t.Errorf("expected 1 content.delete audit log, got %d", auditCount)
+	}
+
+	// 3. Re-deleting returns ErrDraftNotFound
+	_, err = repo.DeleteContent(ctx, draft.ID, content.AuditParams{ActorID: authorID})
+	if !errors.Is(err, content.ErrDraftNotFound) {
+		t.Errorf("expected ErrDraftNotFound on missing item, got %v", err)
+	}
+}
+
 
 

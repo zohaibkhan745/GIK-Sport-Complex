@@ -140,6 +140,45 @@ type CancelBookingResponse struct {
 	Message             string `json:"message"`
 }
 
+// UserBookingDTO represents a single padel court booking owned by the authenticated user.
+type UserBookingDTO struct {
+	BookingID          string  `json:"bookingId"`
+	SlotID             string  `json:"slotId"`
+	FacilityID         string  `json:"facilityId"`
+	FacilitySlug       string  `json:"facilitySlug"`
+	FacilityName       string  `json:"facilityName"`
+	StartTime          string  `json:"startTime"`
+	EndTime            string  `json:"endTime"`
+	Status             string  `json:"status"`
+	FeePaisa           string  `json:"feePaisa"`
+	CheckInCode        string  `json:"checkInCode"`
+	CheckedInAt        *string `json:"checkedInAt,omitempty"`
+	CancelledAt        *string `json:"cancelledAt,omitempty"`
+	CancellationReason *string `json:"cancellationReason,omitempty"`
+	CreatedAt          string  `json:"createdAt"`
+}
+
+// AdminBookingDTO represents a padel booking record for staff/director operations.
+type AdminBookingDTO struct {
+	BookingID          string  `json:"bookingId"`
+	SlotID             string  `json:"slotId"`
+	FacilityID         string  `json:"facilityId"`
+	FacilitySlug       string  `json:"facilitySlug"`
+	FacilityName       string  `json:"facilityName"`
+	UserID             string  `json:"userId"`
+	UserEmail          string  `json:"userEmail"`
+	UserName           string  `json:"userName"`
+	StartTime          string  `json:"startTime"`
+	EndTime            string  `json:"endTime"`
+	Status             string  `json:"status"`
+	FeePaisa           string  `json:"feePaisa"`
+	CheckInCode        string  `json:"checkInCode"`
+	CheckedInAt        *string `json:"checkedInAt,omitempty"`
+	CancelledAt        *string `json:"cancelledAt,omitempty"`
+	CancellationReason *string `json:"cancellationReason,omitempty"`
+	CreatedAt          string  `json:"createdAt"`
+}
+
 // ErrorResponse represents a standardized JSON error message.
 type ErrorResponse struct {
 	Error string `json:"error"`

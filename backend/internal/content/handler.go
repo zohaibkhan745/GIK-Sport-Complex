@@ -9,8 +9,6 @@ import (
 	"log"
 	"mime"
 	"time"
-	"database/sql"
-	"strings"
 
 	"github.com/gofiber/fiber/v2"
 	"github.com/google/uuid"
@@ -121,26 +119,58 @@ func (h *Handler) listByKind(c *fiber.Ctx, kind Kind) error {
 	return c.Status(fiber.StatusOK).JSON(ToPublicContentResponses(items))
 }
 
+// DeleteContent handles DELETE /api/admin/content/:id.
+// Requires trusted Origin, session authentication, and sports_director or super_admin role.
+// Executes deletion and audit logging atomically under a bounded request context.
 func (h *Handler) DeleteContent(c *fiber.Ctx) error {
-	id := strings.TrimSpace(c.Params("id"))
-	if id == "" {
-		return c.Status(fiber.StatusBadRequest).JSON(fiber.Map{
-			"error": "content id is required",
+	c.Set("Cache-Control", "no-store")
+	c.Set("Pragma", "no-cache")
+
+	id, err := uuid.Parse(c.Params("id"))
+	if err != nil || id == uuid.Nil {
+		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+			Error: "invalid content ID: must be a valid UUID",
 		})
 	}
 
-	// Optional: if your IDs are UUIDs, validate format here and return 400 if invalid.
-	// if _, err := uuid.Parse(id); err != nil { ... }
+	principal, ok := authentication.GetPrincipal(c)
+	if !ok || principal == nil || principal.User == nil || principal.User.ID == uuid.Nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(ErrorResponse{
+			Error: "unauthorized: authentication required",
+		})
+	}
 
-	_, err := h.repo.DeleteContent(c.Context(), id) // match your handler's repo field & method name
-	if err != nil {
-		if errors.Is(err, sql.ErrNoRows) { // or your package's ErrNotFound
-			return c.Status(fiber.StatusNotFound).JSON(fiber.Map{
-				"error": "content not found",
+	audit := AuditParams{
+		ActorID:   principal.User.ID,
+		IPAddress: c.IP(),
+		UserAgent: c.Get("User-Agent"),
+	}
+
+	ctx, cancel := requestContext(c, h.queryTimeout)
+	defer cancel()
+
+	if _, err := h.repo.DeleteContent(ctx, id, audit); err != nil {
+		var notFoundErr *DraftNotFoundError
+		if errors.As(err, &notFoundErr) || errors.Is(err, ErrDraftNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{
+				Error: "content not found",
 			})
 		}
-		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
-			"error": "failed to delete content",
+		var valErr *DraftValidationError
+		if errors.As(err, &valErr) || errors.Is(err, ErrInvalidInput) {
+			return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
+				Error: err.Error(),
+			})
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			log.Printf("[WARN] Content deletion for %s timed out after %s: %v", id, h.queryTimeout, err)
+			return c.Status(fiber.StatusServiceUnavailable).JSON(ErrorResponse{
+				Error: "service unavailable: request timed out",
+			})
+		}
+		log.Printf("[ERROR] Content deletion failed for %s: %v", id, err)
+		return c.Status(fiber.StatusInternalServerError).JSON(ErrorResponse{
+			Error: "internal server error",
 		})
 	}
 

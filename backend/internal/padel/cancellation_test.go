@@ -35,6 +35,10 @@ func (m *mockCancelBookingRepo) LockSlotForBooking(ctx context.Context, slotID u
 	}, nil
 }
 
+func (m *mockCancelBookingRepo) CheckFacilityOperational(ctx context.Context, facilityID uuid.UUID, slotStart, slotEnd, now time.Time) error {
+	return nil
+}
+
 func (m *mockCancelBookingRepo) CreateBooking(ctx context.Context, booking *Booking) error {
 	return nil
 }

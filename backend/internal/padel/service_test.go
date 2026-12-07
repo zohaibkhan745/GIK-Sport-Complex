@@ -9,8 +9,10 @@ import (
 )
 
 type mockRepository struct {
-	facilities []FacilitySummaryDTO
-	slots      map[uuid.UUID]Slot
+	facilities    []FacilitySummaryDTO
+	slots         map[uuid.UUID]Slot
+	userBookings  []UserBookingDTO
+	adminBookings []AdminBookingDTO
 }
 
 func newMockRepository() *mockRepository {
@@ -103,6 +105,11 @@ func (m *mockRepository) HoldSlot(ctx context.Context, slotID uuid.UUID, userID 
 	if s.Status == SlotStatusBooked || s.Status == SlotStatusBlocked {
 		return nil, ErrSlotUnavailable
 	}
+	for _, f := range m.facilities {
+		if f.ID == s.FacilityID.String() && !IsFacilityOperational(f.Status, nil, now) {
+			return nil, ErrFacilityUnavailable
+		}
+	}
 	if s.Status == SlotStatusHeld {
 		if s.HolderID != nil && *s.HolderID != userID && !s.IsHoldExpired(now) {
 			return nil, ErrSlotConflict
@@ -174,6 +181,29 @@ func (m *mockRepository) VerifyTicket(ctx context.Context, checkInCode string, b
 		return nil, ErrBookingCancelled
 	}
 	return nil, ErrBookingNotFound
+}
+
+func (m *mockRepository) ListUserBookings(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UserBookingDTO, error) {
+	if m.userBookings == nil {
+		return make([]UserBookingDTO, 0), nil
+	}
+	return m.userBookings, nil
+}
+
+func (m *mockRepository) ListAdminBookings(ctx context.Context, status *BookingStatus, startFrom, startBefore *time.Time, limit, offset int) ([]AdminBookingDTO, error) {
+	if m.adminBookings == nil {
+		return make([]AdminBookingDTO, 0), nil
+	}
+	if status == nil {
+		return m.adminBookings, nil
+	}
+	filtered := make([]AdminBookingDTO, 0)
+	for _, b := range m.adminBookings {
+		if b.Status == string(*status) {
+			filtered = append(filtered, b)
+		}
+	}
+	return filtered, nil
 }
 
 type staticClock struct {

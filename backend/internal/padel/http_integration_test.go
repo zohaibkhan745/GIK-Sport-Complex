@@ -62,7 +62,7 @@ func TestPadelHTTP_Integration(t *testing.T) {
 	api := app.Group("/api")
 
 	authHandler.RegisterRoutes(api)
-	padelHandler.RegisterPublicRoutes(api)
+	padelHandler.RegisterPublicRoutes(api, authHandler.OptionalAuth())
 	padelHandler.RegisterAuthenticatedRoutes(
 		api,
 		authHandler.RequireTrustedOrigin(),
@@ -514,6 +514,213 @@ func TestPadelHTTP_Integration(t *testing.T) {
 		}
 		if replayConfirm.BookingID != confirm.BookingID {
 			t.Errorf("expected matching BookingID %s, got %s", confirm.BookingID, replayConfirm.BookingID)
+		}
+	})
+
+	t.Run("OptionalAuth populates isHeldByMe accurately and facility status blocks HoldSlot/Checkout (QR-05)", func(t *testing.T) {
+		// Fetch slots for 2026-11-20 to pick a fresh AVAILABLE slot
+		reqSlots := httptest.NewRequest("GET", "/api/padel/slots?date=2026-11-20&facilityId="+facID.String(), nil)
+		respSlots, err := app.Test(reqSlots)
+		if err != nil {
+			t.Fatalf("failed to list slots: %v", err)
+		}
+		var slotsResp SlotsResponse
+		_ = json.NewDecoder(respSlots.Body).Decode(&slotsResp)
+		respSlots.Body.Close()
+
+		var freshSlotID string
+		for _, s := range slotsResp.Slots {
+			if s.Status == "AVAILABLE" {
+				freshSlotID = s.ID
+				break
+			}
+		}
+		if freshSlotID == "" {
+			t.Fatal("expected at least one AVAILABLE slot")
+		}
+
+		// 1. Alice holds freshSlotID
+		reqHold := httptest.NewRequest("POST", "/api/padel/slots/"+freshSlotID+"/hold", nil)
+		reqHold.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqHold.Header.Set("Cookie", studentCookie)
+		respHold, err := app.Test(reqHold)
+		if err != nil {
+			t.Fatalf("hold failed: %v", err)
+		}
+		respHold.Body.Close()
+		if respHold.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK holding fresh slot, got %d", respHold.StatusCode)
+		}
+
+		// 2. GET /api/padel/slots WITH Alice's cookie -> isHeldByMe == true
+		reqSlotsAlice := httptest.NewRequest("GET", "/api/padel/slots?date=2026-11-20&facilityId="+facID.String(), nil)
+		reqSlotsAlice.AddCookie(&http.Cookie{Name: "giki_session", Value: strings.TrimPrefix(strings.Split(studentCookie, ";")[0], "giki_session=")})
+		respSlotsAlice, err := app.Test(reqSlotsAlice)
+		if err != nil {
+			t.Fatalf("get slots as Alice failed: %v", err)
+		}
+		var aliceSlots SlotsResponse
+		_ = json.NewDecoder(respSlotsAlice.Body).Decode(&aliceSlots)
+		respSlotsAlice.Body.Close()
+
+		foundHeldByMe := false
+		for _, s := range aliceSlots.Slots {
+			if s.ID == freshSlotID {
+				foundHeldByMe = s.IsHeldByMe
+			}
+		}
+		if !foundHeldByMe {
+			t.Errorf("expected isHeldByMe=true for Alice on slot %s", freshSlotID)
+		}
+
+		// 3. GET /api/padel/slots anonymously -> isHeldByMe == false
+		reqSlotsAnon := httptest.NewRequest("GET", "/api/padel/slots?date=2026-11-20&facilityId="+facID.String(), nil)
+		respSlotsAnon, _ := app.Test(reqSlotsAnon)
+		var anonSlots SlotsResponse
+		_ = json.NewDecoder(respSlotsAnon.Body).Decode(&anonSlots)
+		respSlotsAnon.Body.Close()
+		for _, s := range anonSlots.Slots {
+			if s.ID == freshSlotID && s.IsHeldByMe {
+				t.Errorf("expected isHeldByMe=false for anonymous caller on slot %s", freshSlotID)
+			}
+		}
+
+		// 4. Mark facility under maintenance -> Checkout on Alice's existing hold must be rejected (409) with 0 wallet debit
+		balBefore, err := walletSvc.GetUserWalletBalance(ctx, studentUserID)
+		if err != nil {
+			t.Fatalf("failed to check Alice balance: %v", err)
+		}
+
+		_, err = pool.Exec(ctx, `
+			UPDATE giki_sports.facilities
+			SET status = 'maintenance', status_until = now() + INTERVAL '2 hours'
+			WHERE id = $1;
+		`, facID)
+		if err != nil {
+			t.Fatalf("failed to set facility maintenance: %v", err)
+		}
+
+		stalePayload, _ := json.Marshal(CheckoutRequest{
+			SlotID:         freshSlotID,
+			IdempotencyKey: "stale-closure-checkout-key",
+		})
+		reqStaleCheckout := httptest.NewRequest("POST", "/api/padel/checkout", bytes.NewReader(stalePayload))
+		reqStaleCheckout.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqStaleCheckout.Header.Set("Content-Type", "application/json")
+		reqStaleCheckout.Header.Set("Cookie", studentCookie)
+		respStale, err := app.Test(reqStaleCheckout)
+		if err != nil {
+			t.Fatalf("stale checkout request error: %v", err)
+		}
+		respStale.Body.Close()
+		if respStale.StatusCode != http.StatusConflict {
+			t.Errorf("expected 409 Conflict for checkout during facility maintenance, got %d", respStale.StatusCode)
+		}
+
+		balAfter, err := walletSvc.GetUserWalletBalance(ctx, studentUserID)
+		if err != nil {
+			t.Fatalf("failed to check Alice balance after rejected checkout: %v", err)
+		}
+		if balAfter.Balance != balBefore.Balance {
+			t.Errorf("expected zero wallet debit on rejected checkout: before=%d, after=%d", balBefore.Balance, balAfter.Balance)
+		}
+
+		// 5. Attempting a new HoldSlot during maintenance also returns 409 Conflict
+		var anotherSlotID string
+		for _, s := range slotsResp.Slots {
+			if s.Status == "AVAILABLE" && s.ID != freshSlotID {
+				anotherSlotID = s.ID
+				break
+			}
+		}
+		reqHoldMaint := httptest.NewRequest("POST", "/api/padel/slots/"+anotherSlotID+"/hold", nil)
+		reqHoldMaint.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqHoldMaint.Header.Set("Cookie", studentCookie)
+		respHoldMaint, _ := app.Test(reqHoldMaint)
+		respHoldMaint.Body.Close()
+		if respHoldMaint.StatusCode != http.StatusConflict {
+			t.Errorf("expected 409 Conflict for HoldSlot during facility maintenance, got %d", respHoldMaint.StatusCode)
+		}
+
+		// 6. Elapsed status_until auto-reverts to active, allowing HoldSlot and Checkout
+		_, err = pool.Exec(ctx, `
+			UPDATE giki_sports.facilities
+			SET status_until = now() - INTERVAL '1 minute'
+			WHERE id = $1;
+		`, facID)
+		if err != nil {
+			t.Fatalf("failed to expire status_until: %v", err)
+		}
+
+		reqCheckoutReverted := httptest.NewRequest("POST", "/api/padel/checkout", bytes.NewReader(stalePayload))
+		reqCheckoutReverted.Header.Set("Origin", "http://127.0.0.1:5173")
+		reqCheckoutReverted.Header.Set("Content-Type", "application/json")
+		reqCheckoutReverted.Header.Set("Cookie", studentCookie)
+		respReverted, err := app.Test(reqCheckoutReverted)
+		if err != nil {
+			t.Fatalf("checkout after status_until expiry failed: %v", err)
+		}
+		respReverted.Body.Close()
+		if respReverted.StatusCode != http.StatusOK {
+			t.Errorf("expected 200 OK after maintenance status_until elapsed, got %d", respReverted.StatusCode)
+		}
+
+		// 7. Verify GET /api/padel/bookings/me returns Alice's bookings with checkInCode, and Bob sees []
+		reqMyBookings := httptest.NewRequest("GET", "/api/padel/bookings/me", nil)
+		reqMyBookings.Header.Set("Cookie", studentCookie)
+		respMyBookings, err := app.Test(reqMyBookings)
+		if err != nil {
+			t.Fatalf("GET /api/padel/bookings/me failed: %v", err)
+		}
+		if respMyBookings.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK on /bookings/me, got %d", respMyBookings.StatusCode)
+		}
+		var aliceBookings []UserBookingDTO
+		_ = json.NewDecoder(respMyBookings.Body).Decode(&aliceBookings)
+		respMyBookings.Body.Close()
+		if len(aliceBookings) != 2 {
+			t.Errorf("expected 2 bookings for Alice, got %d", len(aliceBookings))
+		}
+		for _, b := range aliceBookings {
+			if len(b.CheckInCode) != 4 {
+				t.Errorf("expected 4-digit checkInCode on user booking, got %q", b.CheckInCode)
+			}
+		}
+
+		// Bob (different user) sees 0 bookings and cannot access admin endpoint
+		_, otherCookie := seedAndLoginUser("bob-viewer@example.test", "Bob Viewer", user.RoleStudent)
+		reqBobBookings := httptest.NewRequest("GET", "/api/padel/bookings/me", nil)
+		reqBobBookings.Header.Set("Cookie", otherCookie)
+		respBobBookings, _ := app.Test(reqBobBookings)
+		var bobBookings []UserBookingDTO
+		_ = json.NewDecoder(respBobBookings.Body).Decode(&bobBookings)
+		respBobBookings.Body.Close()
+		if len(bobBookings) != 0 {
+			t.Errorf("expected 0 bookings for Bob (owner isolation QR-02), got %d", len(bobBookings))
+		}
+
+		reqStudentAdmin := httptest.NewRequest("GET", "/api/admin/padel/bookings", nil)
+		reqStudentAdmin.Header.Set("Cookie", otherCookie)
+		respStudentAdmin, _ := app.Test(reqStudentAdmin)
+		respStudentAdmin.Body.Close()
+		if respStudentAdmin.StatusCode != http.StatusForbidden {
+			t.Errorf("expected 403 Forbidden for student on /api/admin/padel/bookings, got %d", respStudentAdmin.StatusCode)
+		}
+
+		reqDirAdmin := httptest.NewRequest("GET", "/api/admin/padel/bookings?status=CONFIRMED&date=2026-11-20", nil)
+		reqDirAdmin.Header.Set("Cookie", directorCookie)
+		respDirAdmin, err := app.Test(reqDirAdmin)
+		if err != nil {
+			t.Fatalf("GET /api/admin/padel/bookings failed: %v", err)
+		}
+		if respDirAdmin.StatusCode != http.StatusOK {
+			t.Fatalf("expected 200 OK for director on /api/admin/padel/bookings, got %d", respDirAdmin.StatusCode)
+		}
+		var adminBookings []AdminBookingDTO
+		_ = json.NewDecoder(respDirAdmin.Body).Decode(&adminBookings)
+		respDirAdmin.Body.Close()
+		if len(adminBookings) != 2 {
+			t.Errorf("expected 2 CONFIRMED bookings in admin list, got %d", len(adminBookings))
 		}
 	})
 }

@@ -41,7 +41,10 @@ type Repository interface {
 	// If the item exists but is not in draft status (e.g. published), ErrNotADraft is returned.
 	GetDraftByID(ctx context.Context, id uuid.UUID) (*Draft, error)
 
-	DeleteContent(ctx context.Context, id string) (*Draft, error)
+	// DeleteContent deletes an existing draft or published content item by ID and records
+	// a content.delete audit log entry within a single atomic PostgreSQL transaction.
+	// Returns ErrDraftNotFound if no item matches the given ID, or ErrInvalidInput for invalid inputs.
+	DeleteContent(ctx context.Context, id uuid.UUID, audit AuditParams) (*Draft, error)
 
 	// UpdateDraft updates title and content of an existing draft and writes a content.draft.update
 	// audit log entry within a single atomic PostgreSQL transaction.
@@ -65,11 +68,21 @@ type PostgresRepository struct {
 	pool *pgxpool.Pool
 }
 
-func (r *PostgresRepository) DeleteContent(ctx context.Context, id string) (*Draft, error) {
-	parsedID, err := uuid.Parse(strings.TrimSpace(id))
-	if err != nil || parsedID == uuid.Nil {
-		return nil, &DraftValidationError{Message: "invalid content ID"}
+// DeleteContent deletes an existing content item (draft or published) and records a content.delete
+// audit log entry within a single atomic PostgreSQL transaction.
+func (r *PostgresRepository) DeleteContent(ctx context.Context, id uuid.UUID, audit AuditParams) (*Draft, error) {
+	if id == uuid.Nil {
+		return nil, &DraftValidationError{Message: "content ID is required"}
 	}
+	if audit.ActorID == uuid.Nil {
+		return nil, &DraftValidationError{Message: "audit actor ID is required"}
+	}
+
+	tx, err := r.pool.Begin(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin content delete transaction: %w", err)
+	}
+	defer tx.Rollback(ctx)
 
 	const deleteSQL = `
 		DELETE FROM giki_sports.content_items
@@ -89,7 +102,7 @@ func (r *PostgresRepository) DeleteContent(ctx context.Context, id string) (*Dra
 
 	var d Draft
 	var kindStr string
-	err = r.pool.QueryRow(ctx, deleteSQL, parsedID).Scan(
+	err = tx.QueryRow(ctx, deleteSQL, id).Scan(
 		&d.ID,
 		&kindStr,
 		&d.Title,
@@ -103,15 +116,23 @@ func (r *PostgresRepository) DeleteContent(ctx context.Context, id string) (*Dra
 	)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, &DraftNotFoundError{ID: parsedID}
+			return nil, &DraftNotFoundError{ID: id}
 		}
-		return nil, fmt.Errorf("failed to delete content item %s: %w", parsedID, err)
+		return nil, fmt.Errorf("failed to delete content item %s: %w", id, err)
 	}
 
 	if d.ImageURLs == nil {
 		d.ImageURLs = []string{}
 	}
 	d.Kind = Kind(kindStr)
+
+	if err := insertDraftAuditLog(ctx, tx, audit.ActorID, "content.delete", d.ID, d.Kind, audit); err != nil {
+		return nil, err
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit content delete transaction: %w", err)
+	}
 
 	return &d, nil
 }

@@ -424,12 +424,12 @@ export function PadelBooking() {
 
     try {
       await api.generatePadelSlots({
-        facility_id: selectedFacilityId,
+        facilityId: selectedFacilityId,
         date: genDate.trim(),
-        start_hour: 8,
-        end_hour: 23,
-        slot_duration_minutes: 60,
-        price_paisa: genPrice.trim() || "100000",
+        startHour: 8,
+        endHour: 23,
+        slotDurationMinutes: 60,
+        pricePaisa: genPrice.trim() || "100000",
       });
       if (!isMountedRef.current) return;
       setGenResult(`Successfully generated slots for ${genDate}.`);

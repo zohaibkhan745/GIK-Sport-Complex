@@ -26,6 +26,8 @@ type Repository interface {
 	ReleaseHold(ctx context.Context, slotID uuid.UUID, userID uuid.UUID) (*Slot, error)
 	CleanExpiredHolds(ctx context.Context, now time.Time) (int64, error)
 	VerifyTicket(ctx context.Context, checkInCode string, bookingID *uuid.UUID, attendantID uuid.UUID, now time.Time) (*VerifyTicketResponse, error)
+	ListUserBookings(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UserBookingDTO, error)
+	ListAdminBookings(ctx context.Context, status *BookingStatus, startFrom, startBefore *time.Time, limit, offset int) ([]AdminBookingDTO, error)
 }
 
 // PostgresRepository implements Repository using a pgxpool.Pool.
@@ -38,21 +40,27 @@ func NewRepository(pool *pgxpool.Pool) *PostgresRepository {
 	return &PostgresRepository{pool: pool}
 }
 
-// GetFacilityByID looks up a facility by its UUID.
+// GetFacilityByID looks up a facility by its UUID and resolves time-bound status auto-expiry.
 func (r *PostgresRepository) GetFacilityByID(ctx context.Context, id uuid.UUID) (*FacilitySummaryDTO, error) {
 	const query = `
-		SELECT id, slug, name, status
+		SELECT id, slug, name, status, status_until
 		FROM giki_sports.facilities
 		WHERE id = $1;
 	`
 	var fac FacilitySummaryDTO
 	var facID uuid.UUID
-	err := r.pool.QueryRow(ctx, query, id).Scan(&facID, &fac.Slug, &fac.Name, &fac.Status)
+	var statusUntil *time.Time
+	err := r.pool.QueryRow(ctx, query, id).Scan(&facID, &fac.Slug, &fac.Name, &fac.Status, &statusUntil)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return nil, ErrFacilityNotFound
 		}
 		return nil, fmt.Errorf("failed to query facility %s: %w", id, err)
+	}
+	if !IsFacilityOperational(fac.Status, statusUntil, time.Now().UTC()) {
+		// Preserve non-active status when still in effect.
+	} else {
+		fac.Status = "active"
 	}
 	fac.ID = facID.String()
 	return &fac, nil
@@ -438,6 +446,44 @@ func (r *PostgresRepository) HoldSlot(ctx context.Context, slotID uuid.UUID, use
 	}
 	s.Status = SlotStatus(statusStr)
 
+	// Verify parent facility is operationally active under a shared row lock (QR-05).
+	var facStatus string
+	var statusUntil *time.Time
+	err = tx.QueryRow(ctx, `
+		SELECT status, status_until
+		FROM giki_sports.facilities
+		WHERE id = $1
+		FOR SHARE;
+	`, s.FacilityID).Scan(&facStatus, &statusUntil)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrFacilityNotFound
+		}
+		return nil, fmt.Errorf("failed to verify facility status for slot %s: %w", slotID, err)
+	}
+	if !IsFacilityOperational(facStatus, statusUntil, now) {
+		return nil, ErrFacilityUnavailable
+	}
+
+	// Reject hold if a scheduled campus event overlaps this slot window (FR-08, QR-05).
+	var hasEventOverlap bool
+	err = tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1
+			FROM giki_sports.events
+			WHERE facility_id = $1
+			  AND status = 'SCHEDULED'
+			  AND start_time < $2
+			  AND end_time > $3
+		);
+	`, s.FacilityID, s.EndTime, s.StartTime).Scan(&hasEventOverlap)
+	if err != nil {
+		return nil, fmt.Errorf("failed to check overlapping events for slot %s: %w", slotID, err)
+	}
+	if hasEventOverlap {
+		return nil, ErrFacilityUnavailable
+	}
+
 	// Invariant evaluation
 	switch s.Status {
 	case SlotStatusBooked, SlotStatusBlocked:
@@ -763,4 +809,187 @@ func (r *PostgresRepository) VerifyTicket(ctx context.Context, checkInCode strin
 		CheckedInAt:  now.UTC().Format(time.RFC3339),
 		CheckedInBy:  attendantID.String(),
 	}, nil
+}
+
+func clampBookingPage(limit, offset int) (int, int) {
+	if limit <= 0 || limit > 100 {
+		limit = 50
+	}
+	if offset < 0 {
+		offset = 0
+	}
+	return limit, offset
+}
+
+func formatOptTime(t *time.Time) *string {
+	if t == nil {
+		return nil
+	}
+	s := t.UTC().Format(time.RFC3339)
+	return &s
+}
+
+// ListUserBookings returns paginated padel bookings owned strictly by userID, ordered newest slot first.
+func (r *PostgresRepository) ListUserBookings(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UserBookingDTO, error) {
+	limit, offset = clampBookingPage(limit, offset)
+
+	const query = `
+		SELECT
+			b.id,
+			b.slot_id,
+			s.facility_id,
+			f.slug,
+			f.name,
+			s.start_time,
+			s.end_time,
+			b.status,
+			b.fee_paisa,
+			b.check_in_code,
+			b.checked_in_at,
+			b.cancelled_at,
+			b.cancellation_reason,
+			b.created_at
+		FROM giki_sports.padel_bookings b
+		JOIN giki_sports.padel_slots s ON b.slot_id = s.id
+		JOIN giki_sports.facilities f ON s.facility_id = f.id
+		WHERE b.user_id = $1
+		ORDER BY s.start_time DESC, b.created_at DESC, b.id ASC
+		LIMIT $2 OFFSET $3;
+	`
+	rows, err := r.pool.Query(ctx, query, userID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list user bookings: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]UserBookingDTO, 0)
+	for rows.Next() {
+		var bID, sID, fID uuid.UUID
+		var slug, name, status, code string
+		var startT, endT, createdAt time.Time
+		var feePaisa int64
+		var checkedInAt, cancelledAt *time.Time
+		var cancelReason *string
+
+		if err := rows.Scan(
+			&bID, &sID, &fID, &slug, &name,
+			&startT, &endT, &status, &feePaisa, &code,
+			&checkedInAt, &cancelledAt, &cancelReason, &createdAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan user booking row: %w", err)
+		}
+
+		results = append(results, UserBookingDTO{
+			BookingID:          bID.String(),
+			SlotID:             sID.String(),
+			FacilityID:         fID.String(),
+			FacilitySlug:       slug,
+			FacilityName:       name,
+			StartTime:          startT.UTC().Format(time.RFC3339),
+			EndTime:            endT.UTC().Format(time.RFC3339),
+			Status:             status,
+			FeePaisa:           strconv.FormatInt(feePaisa, 10),
+			CheckInCode:        code,
+			CheckedInAt:        formatOptTime(checkedInAt),
+			CancelledAt:        formatOptTime(cancelledAt),
+			CancellationReason: cancelReason,
+			CreatedAt:          createdAt.UTC().Format(time.RFC3339),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("user bookings row iteration error: %w", err)
+	}
+
+	return results, nil
+}
+
+// ListAdminBookings returns paginated padel bookings across all users for administrative review,
+// with optional status and slot start_time date window filters.
+func (r *PostgresRepository) ListAdminBookings(ctx context.Context, status *BookingStatus, startFrom, startBefore *time.Time, limit, offset int) ([]AdminBookingDTO, error) {
+	limit, offset = clampBookingPage(limit, offset)
+
+	var statusParam *string
+	if status != nil {
+		s := string(*status)
+		statusParam = &s
+	}
+
+	const query = `
+		SELECT
+			b.id,
+			b.slot_id,
+			s.facility_id,
+			f.slug,
+			f.name,
+			b.user_id,
+			u.email,
+			u.display_name,
+			s.start_time,
+			s.end_time,
+			b.status,
+			b.fee_paisa,
+			b.check_in_code,
+			b.checked_in_at,
+			b.cancelled_at,
+			b.cancellation_reason,
+			b.created_at
+		FROM giki_sports.padel_bookings b
+		JOIN giki_sports.padel_slots s ON b.slot_id = s.id
+		JOIN giki_sports.facilities f ON s.facility_id = f.id
+		JOIN giki_sports.users u ON b.user_id = u.id
+		WHERE ($1::text IS NULL OR b.status = $1)
+		  AND ($2::timestamptz IS NULL OR s.start_time >= $2)
+		  AND ($3::timestamptz IS NULL OR s.start_time < $3)
+		ORDER BY s.start_time DESC, b.created_at DESC, b.id ASC
+		LIMIT $4 OFFSET $5;
+	`
+	rows, err := r.pool.Query(ctx, query, statusParam, startFrom, startBefore, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list admin bookings: %w", err)
+	}
+	defer rows.Close()
+
+	results := make([]AdminBookingDTO, 0)
+	for rows.Next() {
+		var bID, sID, fID, uID uuid.UUID
+		var slug, name, uEmail, uName, bStatus, code string
+		var startT, endT, createdAt time.Time
+		var feePaisa int64
+		var checkedInAt, cancelledAt *time.Time
+		var cancelReason *string
+
+		if err := rows.Scan(
+			&bID, &sID, &fID, &slug, &name,
+			&uID, &uEmail, &uName,
+			&startT, &endT, &bStatus, &feePaisa, &code,
+			&checkedInAt, &cancelledAt, &cancelReason, &createdAt,
+		); err != nil {
+			return nil, fmt.Errorf("failed to scan admin booking row: %w", err)
+		}
+
+		results = append(results, AdminBookingDTO{
+			BookingID:          bID.String(),
+			SlotID:             sID.String(),
+			FacilityID:         fID.String(),
+			FacilitySlug:       slug,
+			FacilityName:       name,
+			UserID:             uID.String(),
+			UserEmail:          uEmail,
+			UserName:           uName,
+			StartTime:          startT.UTC().Format(time.RFC3339),
+			EndTime:            endT.UTC().Format(time.RFC3339),
+			Status:             bStatus,
+			FeePaisa:           strconv.FormatInt(feePaisa, 10),
+			CheckInCode:        code,
+			CheckedInAt:        formatOptTime(checkedInAt),
+			CancelledAt:        formatOptTime(cancelledAt),
+			CancellationReason: cancelReason,
+			CreatedAt:          createdAt.UTC().Format(time.RFC3339),
+		})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("admin bookings row iteration error: %w", err)
+	}
+
+	return results, nil
 }

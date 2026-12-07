@@ -28,6 +28,7 @@ func GenerateCheckInCode() (string, error) {
 // BookingRepository defines transactional database operations for court slots and confirmed bookings.
 type BookingRepository interface {
 	LockSlotForBooking(ctx context.Context, slotID uuid.UUID) (*Slot, error)
+	CheckFacilityOperational(ctx context.Context, facilityID uuid.UUID, slotStart, slotEnd, now time.Time) error
 	CreateBooking(ctx context.Context, booking *Booking) error
 	MarkSlotBooked(ctx context.Context, slotID uuid.UUID) error
 	FindBookingByIdempotency(ctx context.Context, userID uuid.UUID, idempotencyKey string) (*Booking, error)
@@ -108,6 +109,45 @@ func (r *postgresBookingRepository) LockSlotForBooking(ctx context.Context, slot
 	s.HolderID = holderID
 	s.HoldExpiresAt = holdExpiresAt
 	return &s, nil
+}
+
+func (r *postgresBookingRepository) CheckFacilityOperational(ctx context.Context, facilityID uuid.UUID, slotStart, slotEnd, now time.Time) error {
+	const query = `
+		SELECT status, status_until
+		FROM giki_sports.facilities
+		WHERE id = $1
+		FOR SHARE;
+	`
+	var status string
+	var statusUntil *time.Time
+	err := r.tx.QueryRow(ctx, query, facilityID).Scan(&status, &statusUntil)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return ErrFacilityNotFound
+		}
+		return fmt.Errorf("failed to check facility %s operational status: %w", facilityID, err)
+	}
+	if !IsFacilityOperational(status, statusUntil, now) {
+		return ErrFacilityUnavailable
+	}
+
+	var hasEventOverlap bool
+	if err := r.tx.QueryRow(ctx, `
+		SELECT EXISTS(
+			SELECT 1
+			FROM giki_sports.events
+			WHERE facility_id = $1
+			  AND status = 'SCHEDULED'
+			  AND start_time < $2
+			  AND end_time > $3
+		);
+	`, facilityID, slotEnd, slotStart).Scan(&hasEventOverlap); err != nil {
+		return fmt.Errorf("failed to check facility %s event overlaps: %w", facilityID, err)
+	}
+	if hasEventOverlap {
+		return ErrFacilityUnavailable
+	}
+	return nil
 }
 
 func (r *postgresBookingRepository) CreateBooking(ctx context.Context, booking *Booking) error {

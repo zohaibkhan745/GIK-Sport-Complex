@@ -438,8 +438,11 @@ func (s *Service) Checkout(ctx context.Context, req CheckoutRequest, userID uuid
 			return nil
 		}
 
-		// 4. Validate slot status and 5-minute hold invariants (FR-03)
+		// 4. Validate facility operational status, slot status, and 5-minute hold invariants (FR-03, QR-05)
 		now := s.clock.Now()
+		if err := factory.Bookings().CheckFacilityOperational(ctx, slot.FacilityID, slot.StartTime, slot.EndTime, now); err != nil {
+			return err
+		}
 		if slot.Status == SlotStatusBooked || slot.Status == SlotStatusBlocked {
 			return ErrSlotUnavailable
 		}
@@ -684,4 +687,39 @@ func (s *Service) CancelBooking(ctx context.Context, bookingID uuid.UUID, adminI
 	}
 
 	return resp, nil
+}
+
+// ListUserBookings returns the authenticated user's own padel court bookings (FR-03, QR-02).
+func (s *Service) ListUserBookings(ctx context.Context, userID uuid.UUID, limit, offset int) ([]UserBookingDTO, error) {
+	if userID == uuid.Nil {
+		return nil, errors.New("user ID is required")
+	}
+	return s.repo.ListUserBookings(ctx, userID, limit, offset)
+}
+
+// ListAdminBookings returns paginated padel bookings for staff/director operations with optional status and PKT date filters.
+func (s *Service) ListAdminBookings(ctx context.Context, statusFilter, dateFilter string, limit, offset int) ([]AdminBookingDTO, error) {
+	var statusPtr *BookingStatus
+	if trimmed := strings.TrimSpace(statusFilter); trimmed != "" {
+		normalized := strings.ToUpper(trimmed)
+		if !IsValidBookingStatus(normalized) {
+			return nil, ErrInvalidBookingStatus
+		}
+		st := BookingStatus(normalized)
+		statusPtr = &st
+	}
+
+	var startFrom, startBefore *time.Time
+	if trimmedDate := strings.TrimSpace(dateFilter); trimmedDate != "" {
+		parsedDate, err := time.ParseInLocation("2006-01-02", trimmedDate, s.loc)
+		if err != nil {
+			return nil, ErrInvalidDate
+		}
+		dayStartUTC := time.Date(parsedDate.Year(), parsedDate.Month(), parsedDate.Day(), 0, 0, 0, 0, s.loc).UTC()
+		dayEndUTC := dayStartUTC.Add(24 * time.Hour)
+		startFrom = &dayStartUTC
+		startBefore = &dayEndUTC
+	}
+
+	return s.repo.ListAdminBookings(ctx, statusPtr, startFrom, startBefore, limit, offset)
 }

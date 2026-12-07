@@ -191,6 +191,10 @@ func (r *mockBookingRepository) LockSlotForBooking(ctx context.Context, slotID u
 	return nil, ErrSlotNotFound
 }
 
+func (r *mockBookingRepository) CheckFacilityOperational(ctx context.Context, facilityID uuid.UUID, slotStart, slotEnd, now time.Time) error {
+	return nil
+}
+
 func (r *mockBookingRepository) CreateBooking(ctx context.Context, booking *Booking) error {
 	return nil
 }

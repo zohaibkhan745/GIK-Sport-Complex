@@ -46,9 +46,11 @@ func (s *Service) PurchaseOrRenewPass(ctx context.Context, userID uuid.UUID, pla
 	if userID == uuid.Nil {
 		return nil, errors.New("user ID is required")
 	}
-	if planType != PlanTypeStandard30Day {
+	normalizedPlan := PlanType(strings.ToUpper(strings.TrimSpace(string(planType))))
+	if normalizedPlan == "" {
 		return nil, ErrInvalidPlanType
 	}
+	planType = normalizedPlan
 	trimmedKey := strings.TrimSpace(idempotencyKey)
 	if trimmedKey == "" {
 		return nil, ErrIdempotencyKeyRequired
@@ -99,13 +101,19 @@ func (s *Service) PurchaseOrRenewPass(ctx context.Context, userID uuid.UUID, pla
 	}
 
 	// 5. Query active plan for dynamic fee and duration
-	var plan *GymMembershipPlan
-	if planType != "" {
-		plan, _ = s.repo.GetActivePlanTx(ctx, tx, string(planType))
-	}
-	if plan == nil {
-		plan, _ = s.repo.GetDefaultPlanTx(ctx, tx)
-		if plan == nil {
+	plan, err := s.repo.GetActivePlanTx(ctx, tx, string(planType))
+	if err != nil {
+		if !errors.Is(err, ErrPlanNotFound) {
+			return nil, fmt.Errorf("failed to resolve membership plan %s: %w", planType, err)
+		}
+		if planType != PlanTypeStandard30Day {
+			return nil, ErrInvalidPlanType
+		}
+		plan, err = s.repo.GetDefaultPlanTx(ctx, tx)
+		if err != nil {
+			if !errors.Is(err, ErrPlanNotFound) {
+				return nil, fmt.Errorf("failed to resolve default membership plan: %w", err)
+			}
 			plan = &GymMembershipPlan{
 				PlanCode:     string(PlanTypeStandard30Day),
 				DurationDays: 30,
@@ -166,7 +174,9 @@ func (s *Service) PurchaseOrRenewPass(ctx context.Context, userID uuid.UUID, pla
 		"end_time":         endTime.Format(time.RFC3339),
 		"is_early_renewal": existingExpiry != nil && existingExpiry.After(now),
 	}
-	_ = s.repo.RecordAuditLogTx(ctx, tx, userID, "membership.purchase", "gym_membership", mbr.ID, auditDetails)
+	if err := s.repo.RecordAuditLogTx(ctx, tx, userID, "membership.purchase", "gym_membership", mbr.ID, auditDetails); err != nil {
+		return nil, fmt.Errorf("failed to record membership purchase audit log: %w", err)
+	}
 
 	if err := tx.Commit(ctx); err != nil {
 		return nil, fmt.Errorf("failed to commit membership purchase: %w", err)
@@ -219,7 +229,7 @@ func (s *Service) GetDefaultPlan(ctx context.Context) (*GymMembershipPlan, error
 	return plan, nil
 }
 
-// UpdatePlan allows sports directors to modify pass name, duration, price, and description.
+// UpdatePlan allows sports directors to modify pass name, duration, price, and description atomically with an audit record.
 func (s *Service) UpdatePlan(ctx context.Context, planCode string, name string, durationDays int, pricePaisa int64, description string, directorID uuid.UUID) (*GymMembershipPlan, error) {
 	if durationDays <= 0 {
 		return nil, ErrInvalidPlanDuration
@@ -227,23 +237,39 @@ func (s *Service) UpdatePlan(ctx context.Context, planCode string, name string, 
 	if pricePaisa < 0 {
 		return nil, ErrNegativePlanFee
 	}
-	if strings.TrimSpace(planCode) == "" {
-		planCode = string(PlanTypeStandard30Day)
+	if directorID == uuid.Nil {
+		return nil, errors.New("director ID is required")
+	}
+	trimmedCode := strings.ToUpper(strings.TrimSpace(planCode))
+	if trimmedCode == "" {
+		trimmedCode = string(PlanTypeStandard30Day)
 	}
 
-	updated, err := s.repo.UpdatePlan(ctx, planCode, strings.TrimSpace(name), durationDays, pricePaisa, strings.TrimSpace(description), directorID)
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin plan update transaction: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	updated, err := s.repo.UpdatePlanTx(ctx, tx, trimmedCode, strings.TrimSpace(name), durationDays, pricePaisa, strings.TrimSpace(description), directorID)
 	if err != nil {
 		return nil, err
 	}
 
 	auditDetails := map[string]interface{}{
-		"plan_code":     planCode,
-		"name":          name,
+		"plan_code":     trimmedCode,
+		"name":          strings.TrimSpace(name),
 		"duration_days": durationDays,
 		"price_paisa":   pricePaisa,
-		"description":   description,
+		"description":   strings.TrimSpace(description),
 	}
-	_ = s.repo.RecordAuditLogTx(ctx, nil, directorID, "membership.plan_update", "gym_membership_plan", updated.ID, auditDetails)
+	if err := s.repo.RecordAuditLogTx(ctx, tx, directorID, "membership.plan_update", "gym_membership_plan", updated.ID, auditDetails); err != nil {
+		return nil, fmt.Errorf("failed to record plan update audit log: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit plan update transaction: %w", err)
+	}
 
 	return updated, nil
 }
