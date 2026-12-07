@@ -126,3 +126,27 @@ func TestUser_NotFoundError(t *testing.T) {
 		t.Errorf("expected error message %q, got %q", expectedMsg, err.Error())
 	}
 }
+
+func TestUser_RoleValidationAndNormalization(t *testing.T) {
+	if !user.IsValidRole(user.RoleCashier) || !user.IsValidRole(user.RoleSuperAdmin) {
+		t.Error("expected valid system roles to pass IsValidRole")
+	}
+	if user.IsValidRole(user.Role("ghost_role")) {
+		t.Error("expected unknown role to fail IsValidRole")
+	}
+
+	normalized, err := user.NormalizeAndValidateRoles([]user.Role{" Sports_Director ", user.RoleStudent, user.RoleSportsDirector})
+	if err != nil {
+		t.Fatalf("expected valid normalized roles, got error: %v", err)
+	}
+	if len(normalized) != 2 || normalized[0] != user.RoleSportsDirector || normalized[1] != user.RoleStudent {
+		t.Fatalf("unexpected deduplicated/sorted roles: %v", normalized)
+	}
+
+	if _, err := user.NormalizeAndValidateRoles(nil); !errors.Is(err, user.ErrRolesRequired) {
+		t.Fatalf("expected ErrRolesRequired, got %v", err)
+	}
+	if _, err := user.NormalizeAndValidateRoles([]user.Role{"bogus"}); !errors.Is(err, user.ErrInvalidRole) {
+		t.Fatalf("expected ErrInvalidRole, got %v", err)
+	}
+}

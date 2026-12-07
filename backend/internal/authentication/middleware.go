@@ -88,6 +88,45 @@ func (h *Handler) RequireAuth() fiber.Handler {
 	return RequireAuth(h.service, h.cookieManager, h.requestTimeout)
 }
 
+// OptionalAuth returns a Fiber middleware that attempts to resolve the session cookie into an
+// AuthenticatedPrincipal without rejecting anonymous or expired-session requests.
+//
+// Intended strictly for public read endpoints that enrich their response when a valid session exists
+// (e.g. GET /api/padel/slots populating isHeldByMe). Never use on protected or mutating routes.
+func OptionalAuth(service Authenticator, cookieMgr *CookieManager, timeout time.Duration) fiber.Handler {
+	return func(c *fiber.Ctx) error {
+		c.Vary("Cookie")
+
+		rawToken := c.Cookies(cookieMgr.CookieName())
+		if rawToken == "" {
+			return c.Next()
+		}
+
+		ctx, cancel := context.WithTimeout(c.Context(), timeout)
+		defer cancel()
+
+		principal, err := service.ValidateSession(ctx, rawToken)
+		if err != nil {
+			if !errors.Is(err, ErrInvalidSession) {
+				log.Printf("[WARN] Optional session resolution failed: %v", err)
+			}
+			return c.Next()
+		}
+
+		if principal != nil {
+			c.Set("Cache-Control", "no-store")
+			c.Set("Pragma", "no-cache")
+			c.Locals(principalLocalKey, principal)
+		}
+		return c.Next()
+	}
+}
+
+// OptionalAuth returns the OptionalAuth middleware configured with the Handler's service and cookie manager.
+func (h *Handler) OptionalAuth() fiber.Handler {
+	return OptionalAuth(h.service, h.cookieManager, h.requestTimeout)
+}
+
 // RequireAnyRole returns a Fiber middleware that restricts route access to principals holding
 // at least one of the specified roles.
 //
@@ -154,12 +193,7 @@ func RequireAnyRole(roles ...user.Role) fiber.Handler {
 }
 
 func isValidRole(r user.Role) bool {
-	switch r {
-	case user.RoleStudent, user.RoleFaculty, user.RoleSportsDirector, user.RoleSuperAdmin:
-		return true
-	default:
-		return false
-	}
+	return user.IsValidRole(r)
 }
 
 // RequireTrustedOrigin returns a Fiber middleware enforcing exact canonical Origin header verification

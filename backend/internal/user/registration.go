@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
 
@@ -24,14 +25,28 @@ const pgUniqueViolation = "23505"
 //
 // Returns ErrEmailTaken if the normalized email already exists.
 func (r *PostgresRepository) CreateWithRole(ctx context.Context, email, displayName, passwordHash string, role Role) (*User, error) {
-	normalized := NormalizeEmail(email)
-
 	tx, err := r.pool.Begin(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin user creation transaction: %w", err)
 	}
-	// Rollback is a no-op after a successful Commit.
 	defer func() { _ = tx.Rollback(ctx) }()
+
+	u, err := insertUserWithRolesTx(ctx, tx, email, displayName, passwordHash, []Role{role})
+	if err != nil {
+		return nil, err
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit user creation: %w", err)
+	}
+	return u, nil
+}
+
+func insertUserWithRolesTx(ctx context.Context, tx pgx.Tx, email, displayName, passwordHash string, roles []Role) (*User, error) {
+	normalized := NormalizeEmail(email)
+	validRoles, err := NormalizeAndValidateRoles(roles)
+	if err != nil {
+		return nil, err
+	}
 
 	const insertUserSQL = `
 		INSERT INTO giki_sports.users (email, display_name, password_hash, status)
@@ -43,7 +58,7 @@ func (r *PostgresRepository) CreateWithRole(ctx context.Context, email, displayN
 		Email:       normalized,
 		DisplayName: displayName,
 		Status:      StatusActive,
-		Roles:       []Role{role},
+		Roles:       validRoles,
 	}
 
 	if err := tx.QueryRow(ctx, insertUserSQL, normalized, displayName, passwordHash).Scan(&u.ID, &u.CreatedAt, &u.UpdatedAt); err != nil {
@@ -58,12 +73,10 @@ func (r *PostgresRepository) CreateWithRole(ctx context.Context, email, displayN
 		INSERT INTO giki_sports.user_roles (user_id, role)
 		VALUES ($1, $2);
 	`
-	if _, err := tx.Exec(ctx, insertRoleSQL, u.ID, string(role)); err != nil {
-		return nil, fmt.Errorf("failed to insert user role: %w", err)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("failed to commit user creation: %w", err)
+	for _, role := range validRoles {
+		if _, err := tx.Exec(ctx, insertRoleSQL, u.ID, string(role)); err != nil {
+			return nil, fmt.Errorf("failed to insert user role %s: %w", role, err)
+		}
 	}
 
 	return u, nil

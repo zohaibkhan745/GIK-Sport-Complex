@@ -3019,5 +3019,221 @@ func TestMigrationIntegration_GymMembershipLifecycle(t *testing.T) {
 	t.Log("Verified: migration 8 reapplied cleanly, restoring gym_memberships at version 8.")
 }
 
+func TestMigrationIntegration_EventsLifecycle(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("integration test failed: unable to load configuration: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	maintenanceDB, err := NewSQLDB(ctx, cfg.DB)
+	if err != nil {
+		t.Fatalf("integration test failed: unable to connect to PostgreSQL server: %v", err)
+	}
+	defer maintenanceDB.Close()
+
+	disposableDBName, err := createDisposableDB(ctx, maintenanceDB, "giki_sports_disposable_eventmig")
+	if err != nil {
+		t.Fatalf("failed to create disposable database: %v", err)
+	}
+
+	testDBCfg := cfg.DB
+	testDBCfg.Name = disposableDBName
+	testDB, err := NewSQLDB(ctx, testDBCfg)
+	if err != nil {
+		t.Fatalf("unable to connect to disposable database %s: %v", disposableDBName, err)
+	}
+
+	defer func() {
+		_ = testDB.Close()
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		if dropErr := dropDisposableDB(cleanupCtx, maintenanceDB, disposableDBName); dropErr != nil {
+			t.Errorf("cleanup failure: failed to drop disposable test database %s: %v", disposableDBName, dropErr)
+		}
+	}()
+
+	migrationsDir := filepath.Join("..", "..", "migrations")
+	runner, err := NewMigrationRunnerFromDir(testDB, migrationsDir)
+	if err != nil {
+		t.Fatalf("failed to initialize migration runner: %v", err)
+	}
+	defer runner.Close()
+
+	if _, err := runner.UpTo(ctx, 14); err != nil {
+		t.Fatalf("failed to apply migrations up to 14: %v", err)
+	}
+
+	exists, err := checkTableExists(ctx, testDB, "giki_sports", "events")
+	if err != nil || !exists {
+		t.Fatalf("expected giki_sports.events table to exist, exists=%v, err=%v", exists, err)
+	}
+
+	var facID, adminID string
+	if err := testDB.QueryRowContext(ctx, `
+		INSERT INTO giki_sports.facilities (slug, name, status)
+		VALUES ('event-padel', 'Event Padel', 'active')
+		RETURNING id::text;
+	`).Scan(&facID); err != nil {
+		t.Fatalf("failed to seed facility: %v", err)
+	}
+	if err := testDB.QueryRowContext(ctx, `
+		INSERT INTO giki_sports.users (email, display_name, password_hash)
+		VALUES ('evadmin@example.test', 'Admin', 'hash')
+		RETURNING id::text;
+	`).Scan(&adminID); err != nil {
+		t.Fatalf("failed to seed admin user: %v", err)
+	}
+
+	// Reject blank title
+	_, err = testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.events (facility_id, title, start_time, end_time, created_by)
+		VALUES ($1::uuid, '   ', now(), now() + INTERVAL '2 hours', $2::uuid);
+	`, facID, adminID)
+	if err == nil {
+		t.Fatal("expected check constraint failure on blank title")
+	}
+
+	// Reject start_time >= end_time
+	_, err = testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.events (facility_id, title, start_time, end_time, created_by)
+		VALUES ($1::uuid, 'Invalid Window', now() + INTERVAL '2 hours', now(), $2::uuid);
+	`, facID, adminID)
+	if err == nil {
+		t.Fatal("expected check constraint failure on inverted time window")
+	}
+
+	// Insert valid event
+	if _, err := testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.events (facility_id, title, start_time, end_time, created_by)
+		VALUES ($1::uuid, 'Intervarsity Finals', now() + INTERVAL '1 hour', now() + INTERVAL '3 hours', $2::uuid);
+	`, facID, adminID); err != nil {
+		t.Fatalf("expected valid event insert to succeed, got: %v", err)
+	}
+
+	// Rollback migration 14 and reapply
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("failed to roll back migration 14: %v", err)
+	}
+	exists, err = checkTableExists(ctx, testDB, "giki_sports", "events")
+	if err != nil || exists {
+		t.Fatalf("expected giki_sports.events to be dropped after Down, exists=%v, err=%v", exists, err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatalf("failed to reapply migration 14: %v", err)
+	}
+}
+
+func TestMigrationIntegration_CashierAndPaymentIntentsLifecycle(t *testing.T) {
+	cfg, err := config.Load()
+	if err != nil {
+		t.Fatalf("integration test failed: unable to load configuration: %v", err)
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
+	defer cancel()
+
+	maintenanceDB, err := NewSQLDB(ctx, cfg.DB)
+	if err != nil {
+		t.Fatalf("integration test failed: unable to connect to PostgreSQL server: %v", err)
+	}
+	defer maintenanceDB.Close()
+
+	disposableDBName, err := createDisposableDB(ctx, maintenanceDB, "giki_sports_disposable_paymig")
+	if err != nil {
+		t.Fatalf("failed to create disposable database: %v", err)
+	}
+
+	testDBCfg := cfg.DB
+	testDBCfg.Name = disposableDBName
+	testDB, err := NewSQLDB(ctx, testDBCfg)
+	if err != nil {
+		t.Fatalf("unable to connect to disposable database %s: %v", disposableDBName, err)
+	}
+
+	defer func() {
+		_ = testDB.Close()
+		cleanupCtx, cleanupCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer cleanupCancel()
+		if dropErr := dropDisposableDB(cleanupCtx, maintenanceDB, disposableDBName); dropErr != nil {
+			t.Errorf("cleanup failure: failed to drop disposable test database %s: %v", disposableDBName, dropErr)
+		}
+	}()
+
+	migrationsDir := filepath.Join("..", "..", "migrations")
+	runner, err := NewMigrationRunnerFromDir(testDB, migrationsDir)
+	if err != nil {
+		t.Fatalf("failed to initialize migration runner: %v", err)
+	}
+	defer runner.Close()
+
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatalf("failed to apply migrations up to 15: %v", err)
+	}
+
+	exists, err := checkTableExists(ctx, testDB, "giki_sports", "payment_topup_intents")
+	if err != nil || !exists {
+		t.Fatalf("expected giki_sports.payment_topup_intents table to exist, exists=%v, err=%v", exists, err)
+	}
+
+	var userID string
+	if err := testDB.QueryRowContext(ctx, `
+		INSERT INTO giki_sports.users (email, display_name, password_hash)
+		VALUES ('cashiermig@example.test', 'Cashier', 'hash')
+		RETURNING id::text;
+	`).Scan(&userID); err != nil {
+		t.Fatalf("failed to seed user: %v", err)
+	}
+
+	// Migration 15 allows 'cashier' role
+	if _, err := testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.user_roles (user_id, role) VALUES ($1::uuid, 'cashier');
+	`, userID); err != nil {
+		t.Fatalf("expected 'cashier' role insert to succeed, got: %v", err)
+	}
+
+	// Reject non-positive amount in payment_topup_intents
+	_, err = testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.payment_topup_intents (user_id, provider, txn_ref_no, amount_paisa)
+		VALUES ($1::uuid, 'jazzcash', 'TXN-ZERO', 0);
+	`, userID)
+	if err == nil {
+		t.Fatal("expected check constraint failure on amount_paisa = 0")
+	}
+
+	// Valid intent row + duplicate txn_ref_no rejection
+	if _, err := testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.payment_topup_intents (user_id, provider, txn_ref_no, amount_paisa)
+		VALUES ($1::uuid, 'jazzcash', 'TXN-MIG-1', 50000);
+	`, userID); err != nil {
+		t.Fatalf("expected valid payment intent insert to succeed, got: %v", err)
+	}
+	_, err = testDB.ExecContext(ctx, `
+		INSERT INTO giki_sports.payment_topup_intents (user_id, provider, txn_ref_no, amount_paisa)
+		VALUES ($1::uuid, 'jazzcash', 'TXN-MIG-1', 50000);
+	`, userID)
+	if err == nil {
+		t.Fatal("expected unique constraint failure on duplicate txn_ref_no")
+	}
+
+	// Remove cashier role before testing Down rollback of chk_user_roles_role_valid
+	if _, err := testDB.ExecContext(ctx, `DELETE FROM giki_sports.user_roles WHERE role = 'cashier';`); err != nil {
+		t.Fatalf("failed to clean cashier role before Down: %v", err)
+	}
+
+	if _, err := runner.Down(ctx); err != nil {
+		t.Fatalf("failed to roll back migration 15: %v", err)
+	}
+	exists, err = checkTableExists(ctx, testDB, "giki_sports", "payment_topup_intents")
+	if err != nil || exists {
+		t.Fatalf("expected giki_sports.payment_topup_intents to be dropped after Down, exists=%v, err=%v", exists, err)
+	}
+	if _, err := runner.Up(ctx); err != nil {
+		t.Fatalf("failed to reapply migration 15: %v", err)
+	}
+}
+
 
 

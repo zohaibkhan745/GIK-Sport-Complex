@@ -3,14 +3,22 @@ package user
 import (
 	"errors"
 	"fmt"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/google/uuid"
 )
 
-// ErrNotFound is a sentinel error returned when a requested user does not exist.
-var ErrNotFound = errors.New("user not found")
+// Sentinel errors returned across user model validation and super_admin governance.
+var (
+	ErrNotFound                  = errors.New("user not found")
+	ErrInvalidRole               = errors.New("invalid or unsupported role")
+	ErrInvalidStatus             = errors.New("invalid account status")
+	ErrRolesRequired             = errors.New("at least one valid role is required")
+	ErrSelfModificationForbidden = errors.New("cannot remove your own super_admin role or deactivate your own account")
+	ErrLastSuperAdminForbidden   = errors.New("cannot demote or deactivate the last active super_admin")
+)
 
 // NotFoundError provides structured error context when a user lookup by email or ID fails.
 type NotFoundError struct {
@@ -39,9 +47,50 @@ type Role string
 const (
 	RoleStudent        Role = "student"
 	RoleFaculty        Role = "faculty"
+	RoleCashier        Role = "cashier"
 	RoleSportsDirector Role = "sports_director"
 	RoleSuperAdmin     Role = "super_admin"
 )
+
+// IsValidRole returns true when role matches one of the database-constrained system roles.
+func IsValidRole(role Role) bool {
+	switch role {
+	case RoleStudent, RoleFaculty, RoleCashier, RoleSportsDirector, RoleSuperAdmin:
+		return true
+	default:
+		return false
+	}
+}
+
+// IsValidStatus returns true when status is either 'active' or 'inactive'.
+func IsValidStatus(status AccountStatus) bool {
+	return status == StatusActive || status == StatusInactive
+}
+
+// NormalizeAndValidateRoles trims, validates, deduplicates, and deterministically sorts role assignments.
+func NormalizeAndValidateRoles(roles []Role) ([]Role, error) {
+	if len(roles) == 0 {
+		return nil, ErrRolesRequired
+	}
+	seen := make(map[Role]struct{}, len(roles))
+	out := make([]Role, 0, len(roles))
+	for _, r := range roles {
+		norm := Role(strings.ToLower(strings.TrimSpace(string(r))))
+		if !IsValidRole(norm) {
+			return nil, fmt.Errorf("%w: %q", ErrInvalidRole, r)
+		}
+		if _, dup := seen[norm]; dup {
+			continue
+		}
+		seen[norm] = struct{}{}
+		out = append(out, norm)
+	}
+	if len(out) == 0 {
+		return nil, ErrRolesRequired
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out, nil
+}
 
 // User represents the standard domain read model for an account.
 // It includes user identity, normalized email, display name, account status, and assigned roles.

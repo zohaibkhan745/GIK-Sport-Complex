@@ -419,6 +419,42 @@ func TestMiddleware_RequireAnyRole(t *testing.T) {
 			t.Errorf("handler was called!")
 		}
 	})
+
+	t.Run("cashier role is accepted when listed and super_admin cannot bypass cashier-only route", func(t *testing.T) {
+		cashierUser := &user.User{
+			ID:    uuid.New(),
+			Email: "cashier@giki.edu.pk",
+			Roles: []user.Role{user.RoleCashier},
+		}
+
+		appCashier := fiber.New()
+		injectPrincipal(appCashier, cashierUser)
+		called := false
+		appCashier.Post("/test/cashier", RequireAnyRole(user.RoleCashier), func(c *fiber.Ctx) error {
+			called = true
+			return c.SendString("authorized")
+		})
+		req := httptest.NewRequest(http.MethodPost, "/test/cashier", nil)
+		resp, _ := appCashier.Test(req, 2000)
+		defer resp.Body.Close()
+		if resp.StatusCode != http.StatusOK || !called {
+			t.Fatalf("expected 200 for cashier, got %d (called=%v)", resp.StatusCode, called)
+		}
+
+		appAdmin := fiber.New()
+		injectPrincipal(appAdmin, superAdminUser)
+		adminCalled := false
+		appAdmin.Post("/test/cashier", RequireAnyRole(user.RoleCashier), func(c *fiber.Ctx) error {
+			adminCalled = true
+			return c.SendString("authorized")
+		})
+		reqAdmin := httptest.NewRequest(http.MethodPost, "/test/cashier", nil)
+		respAdmin, _ := appAdmin.Test(reqAdmin, 2000)
+		defer respAdmin.Body.Close()
+		if respAdmin.StatusCode != http.StatusForbidden || adminCalled {
+			t.Fatalf("expected 403 when super_admin lacks cashier role, got %d (called=%v)", respAdmin.StatusCode, adminCalled)
+		}
+	})
 }
 
 func TestMiddleware_MeValidatesSessionOnlyOnce(t *testing.T) {
@@ -578,6 +614,118 @@ func TestMiddleware_CookieExpiry_And_SecurityModes(t *testing.T) {
 		cookie, _ := cm.BuildCookie("token", now.Add(1*time.Hour), now)
 		if cookie.Secure != true {
 			t.Errorf("expected Secure=true in production HTTPS mode, got false")
+		}
+	})
+}
+
+func TestMiddleware_OptionalAuth(t *testing.T) {
+	cfg := defaultTestAuthConfig()
+	cm := NewCookieManager(cfg)
+	expectedUser := &user.User{
+		ID:          uuid.New(),
+		Email:       "student@example.test",
+		DisplayName: "Student",
+		Roles:       []user.Role{user.RoleStudent},
+	}
+
+	setupApp := func(svc Authenticator) *fiber.App {
+		app := fiber.New()
+		app.Get("/public-slots", OptionalAuth(svc, cm, 2*time.Second), func(c *fiber.Ctx) error {
+			p, ok := GetPrincipal(c)
+			if !ok || p == nil || p.User == nil {
+				return c.JSON(fiber.Map{"authenticated": false})
+			}
+			return c.JSON(fiber.Map{"authenticated": true, "userId": p.User.ID.String()})
+		})
+		return app
+	}
+
+	t.Run("anonymous request without cookie proceeds without calling ValidateSession", func(t *testing.T) {
+		called := false
+		svc := &fakeAuthenticator{
+			validateSessionFn: func(ctx context.Context, rawToken string) (*AuthenticatedPrincipal, error) {
+				called = true
+				return nil, ErrInvalidSession
+			},
+		}
+		app := setupApp(svc)
+
+		req := httptest.NewRequest("GET", "/public-slots", nil)
+		req.Header.Set("X-User-ID", expectedUser.ID.String())
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+		}
+		if called {
+			t.Error("expected ValidateSession not to be called when no cookie is present")
+		}
+		var body map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		if body["authenticated"] != false {
+			t.Errorf("expected authenticated=false, got %v", body)
+		}
+	})
+
+	t.Run("valid session cookie attaches principal and sets no-store", func(t *testing.T) {
+		svc := &fakeAuthenticator{
+			validateSessionFn: func(ctx context.Context, rawToken string) (*AuthenticatedPrincipal, error) {
+				if rawToken == "valid-token" {
+					return &AuthenticatedPrincipal{User: expectedUser}, nil
+				}
+				return nil, ErrInvalidSession
+			},
+		}
+		app := setupApp(svc)
+
+		req := httptest.NewRequest("GET", "/public-slots", nil)
+		req.AddCookie(&http.Cookie{Name: cfg.CookieName, Value: "valid-token"})
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+		}
+		if resp.Header.Get("Cache-Control") != "no-store" {
+			t.Errorf("expected Cache-Control: no-store for authenticated response, got %q", resp.Header.Get("Cache-Control"))
+		}
+		var body map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		if body["authenticated"] != true || body["userId"] != expectedUser.ID.String() {
+			t.Errorf("unexpected response body: %v", body)
+		}
+	})
+
+	t.Run("expired or invalid session cookie falls back to anonymous 200", func(t *testing.T) {
+		svc := &fakeAuthenticator{
+			validateSessionFn: func(ctx context.Context, rawToken string) (*AuthenticatedPrincipal, error) {
+				return nil, ErrInvalidSession
+			},
+		}
+		app := setupApp(svc)
+
+		req := httptest.NewRequest("GET", "/public-slots", nil)
+		req.AddCookie(&http.Cookie{Name: cfg.CookieName, Value: "expired-token"})
+		resp, err := app.Test(req)
+		if err != nil {
+			t.Fatalf("unexpected error: %v", err)
+		}
+		defer resp.Body.Close()
+
+		if resp.StatusCode != fiber.StatusOK {
+			t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
+		}
+		var body map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&body)
+		if body["authenticated"] != false {
+			t.Errorf("expected authenticated=false on expired cookie, got %v", body)
 		}
 	})
 }
