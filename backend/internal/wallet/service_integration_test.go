@@ -1332,3 +1332,73 @@ func TestWalletService_OwnerScopedBalanceAndHistory(t *testing.T) {
 	t.Log("Verified: read operations are strictly side-effect free.")
 }
 
+func TestWalletService_CashierTopUp_Integration(t *testing.T) {
+	svc, cleanup := setupWalletIntegrationTest(t)
+	defer cleanup()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+
+	cashierID := uuid.New()
+	studentID := uuid.New()
+	_, err := svc.pool.Exec(ctx, `
+		INSERT INTO giki_sports.users (id, email, display_name, password_hash, status)
+		VALUES ($1, 'cashier.int@giki.edu.pk', 'Cashier', 'h1', 'active'),
+		       ($2, 'student.int@giki.edu.pk', 'Student', 'h2', 'active');
+	`, cashierID, studentID)
+	if err != nil {
+		t.Fatalf("failed to seed users: %v", err)
+	}
+
+	res, err := svc.CashierTopUp(ctx, CashierTopUpParams{
+		CashierID:    cashierID,
+		TargetUserID: studentID,
+		AmountPaisa:  50000,
+		ReceiptRef:   "DESK-001",
+		IPAddress:    "127.0.0.1",
+		UserAgent:    "GoTest",
+	})
+	if err != nil {
+		t.Fatalf("CashierTopUp failed: %v", err)
+	}
+	if res.AlreadyPosted || res.BalancePaisa != 50000 {
+		t.Fatalf("unexpected initial top-up result: %+v", res)
+	}
+
+	// Idempotent replay with same receipt & amount credits once and writes 1 audit log
+	replay, err := svc.CashierTopUp(ctx, CashierTopUpParams{
+		CashierID:    cashierID,
+		TargetUserID: studentID,
+		AmountPaisa:  50000,
+		ReceiptRef:   "DESK-001",
+	})
+	if err != nil {
+		t.Fatalf("CashierTopUp replay failed: %v", err)
+	}
+	if !replay.AlreadyPosted || replay.TransactionID != res.TransactionID || replay.BalancePaisa != 50000 {
+		t.Fatalf("expected idempotent replay, got %+v", replay)
+	}
+
+	// Conflicting replay (same receiptRef, different amount) must fail with ErrTransactionConflict
+	_, err = svc.CashierTopUp(ctx, CashierTopUpParams{
+		CashierID:    cashierID,
+		TargetUserID: studentID,
+		AmountPaisa:  90000,
+		ReceiptRef:   "DESK-001",
+	})
+	if !errors.Is(err, ErrTransactionConflict) {
+		t.Fatalf("expected ErrTransactionConflict on modified amount, got %v", err)
+	}
+
+	var auditCount int
+	if err := svc.pool.QueryRow(ctx, `
+		SELECT count(*) FROM giki_sports.audit_logs
+		WHERE actor_id = $1 AND action = 'wallet.cash_topup' AND target_id = $2;
+	`, cashierID, res.TransactionID).Scan(&auditCount); err != nil {
+		t.Fatalf("failed querying audit_logs: %v", err)
+	}
+	if auditCount != 1 {
+		t.Fatalf("expected exactly 1 audit log record, got %d", auditCount)
+	}
+}
+

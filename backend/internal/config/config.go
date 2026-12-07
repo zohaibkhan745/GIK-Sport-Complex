@@ -13,9 +13,31 @@ import (
 
 // Config encapsulates runtime configuration for the sports complex application.
 type Config struct {
-	Port string
-	DB   DatabaseConfig
-	Auth AuthConfig
+	Port     string
+	DB       DatabaseConfig
+	Auth     AuthConfig
+	Payment  PaymentConfig
+}
+
+// PaymentConfig holds external payment gateway adapter settings.
+type PaymentConfig struct {
+	JazzCash JazzCashConfig
+}
+
+// JazzCashConfig configures the JazzCash HMAC-SHA256 gateway adapter.
+type JazzCashConfig struct {
+	MerchantID    string
+	Password      string
+	IntegritySalt string
+	BaseURL       string
+	CardPath      string
+	ReturnURL     string
+}
+
+// String returns a safe representation of JazzCashConfig with secrets redacted.
+func (j JazzCashConfig) String() string {
+	return fmt.Sprintf("MerchantID=%s BaseURL=%s CardPath=%s ReturnURL=%s Password=[REDACTED] IntegritySalt=[REDACTED]",
+		j.MerchantID, j.BaseURL, j.CardPath, j.ReturnURL)
 }
 
 // AuthConfig encapsulates HTTP session cookie, CSRF origin verification, and abuse control parameters.
@@ -105,6 +127,16 @@ func LoadFromEnv() (*Config, error) {
 			LoginRateWindow:    1 * time.Minute,
 			LoginMaxConcurrent: 4,
 			RequestTimeout:     5 * time.Second,
+		},
+		Payment: PaymentConfig{
+			JazzCash: JazzCashConfig{
+				MerchantID:    getEnvOrDefault("JAZZCASH_MERCHANT_ID", "MC_DEV_GIKI"),
+				Password:      getEnvOrDefault("JAZZCASH_PASSWORD", "dev_pass"),
+				IntegritySalt: getEnvOrDefault("JAZZCASH_INTEGRITY_SALT", "dev_integrity_salt"),
+				BaseURL:       strings.TrimRight(getEnvOrDefault("JAZZCASH_BASE_URL", "https://sandbox.jazzcash.com.pk"), "/"),
+				CardPath:      getEnvOrDefault("JAZZCASH_CARD_PATH", "/CustomerPortal/transactionmanagement/merchantform"),
+				ReturnURL:     getEnvOrDefault("JAZZCASH_RETURN_URL", "http://localhost:5173/wallet"),
+			},
 		},
 	}
 
@@ -294,6 +326,26 @@ func (c *Config) Validate() error {
 	}
 	if c.Auth.RequestTimeout <= 0 {
 		errs = append(errs, "AUTH_REQUEST_TIMEOUT must be greater than 0")
+	}
+
+	// Validate Payment / JazzCash Config
+	if strings.TrimSpace(c.Payment.JazzCash.MerchantID) == "" {
+		errs = append(errs, "JAZZCASH_MERCHANT_ID cannot be empty")
+	}
+	if strings.TrimSpace(c.Payment.JazzCash.Password) == "" {
+		errs = append(errs, "JAZZCASH_PASSWORD cannot be empty")
+	}
+	if strings.TrimSpace(c.Payment.JazzCash.IntegritySalt) == "" {
+		errs = append(errs, "JAZZCASH_INTEGRITY_SALT cannot be empty")
+	}
+	if strings.TrimSpace(c.Payment.JazzCash.BaseURL) == "" {
+		errs = append(errs, "JAZZCASH_BASE_URL cannot be empty")
+	}
+	if !strings.HasPrefix(c.Payment.JazzCash.CardPath, "/") {
+		errs = append(errs, "JAZZCASH_CARD_PATH must start with '/'")
+	}
+	if strings.TrimSpace(c.Payment.JazzCash.ReturnURL) == "" {
+		errs = append(errs, "JAZZCASH_RETURN_URL cannot be empty")
 	}
 
 	if len(errs) > 0 {

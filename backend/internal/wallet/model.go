@@ -80,3 +80,26 @@ type WalletActivityItem struct {
 	CreatedAt     time.Time `json:"created_at"`
 }
 
+// CashierTopUpParams defines inputs for recording a physical desk cash top-up.
+type CashierTopUpParams struct {
+	CashierID    uuid.UUID
+	TargetUserID uuid.UUID
+	AmountPaisa  int64
+	ReceiptRef   string
+	Description  string
+	IPAddress    string
+	UserAgent    string
+}
+
+// CashierTopUpResult summarizes an idempotent cashier cash top-up ledger posting.
+type CashierTopUpResult struct {
+	TransactionID uuid.UUID
+	WalletID      uuid.UUID
+	TargetUserID  uuid.UUID
+	AmountPaisa   int64
+	Currency      string
+	BalancePaisa  int64
+	ReceiptRef    string
+	AlreadyPosted bool
+}
+

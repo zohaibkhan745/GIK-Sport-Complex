@@ -24,6 +24,26 @@ type WalletMeResponse struct {
 	Activity []WalletActivityDTO `json:"activity"`
 }
 
+// CashTopUpRequest defines the strict JSON payload for POST /api/wallet/top-up/cash.
+type CashTopUpRequest struct {
+	TargetUserID string `json:"targetUserId"`
+	AmountPaisa  int64  `json:"amountPaisa"`
+	ReceiptRef   string `json:"receiptRef"`
+	Description  string `json:"description,omitempty"`
+}
+
+// CashTopUpResponse summarizes an idempotent cashier cash top-up credit.
+type CashTopUpResponse struct {
+	TransactionID string `json:"transactionId"`
+	WalletID      string `json:"walletId"`
+	TargetUserID  string `json:"targetUserId"`
+	AmountPaisa   string `json:"amountPaisa"`
+	Currency      string `json:"currency"`
+	BalancePaisa  string `json:"balancePaisa"`
+	ReceiptRef    string `json:"receiptRef"`
+	AlreadyPosted bool   `json:"alreadyPosted"`
+}
+
 // ErrorResponse represents a standardized JSON error message.
 type ErrorResponse struct {
 	Error string `json:"error"`

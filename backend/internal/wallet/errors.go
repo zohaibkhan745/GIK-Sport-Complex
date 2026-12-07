@@ -29,5 +29,11 @@ var (
 
 	// ErrTransactionConflict is returned when a transaction with the same (type, reference_id) already exists but with conflicting transfer parameters (different sender, receiver, or amount).
 	ErrTransactionConflict = errors.New("transaction reference exists with conflicting transfer parameters")
+
+	// ErrTargetUserNotFound is returned when the target user for a cashier top-up does not exist.
+	ErrTargetUserNotFound = errors.New("target user not found")
+
+	// ErrInvalidReceiptRef is returned when a cashier receipt reference is empty, contains control characters, or exceeds allowed length.
+	ErrInvalidReceiptRef = errors.New("receipt reference is required and must be 1 to 80 printable characters")
 )
 

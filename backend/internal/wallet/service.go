@@ -2,9 +2,11 @@ package wallet
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
+	"unicode"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5"
@@ -639,4 +641,166 @@ func (s *Service) FindPersonalWalletTx(ctx context.Context, tx pgx.Tx, userID uu
 		return uuid.Nil, ErrWalletInactive
 	}
 	return id, nil
+}
+
+// FindOrCreatePersonalWalletTx locates or provisions an active PKR personal wallet for the specified user inside tx.
+func (s *Service) FindOrCreatePersonalWalletTx(ctx context.Context, tx pgx.Tx, userID uuid.UUID) (uuid.UUID, error) {
+	id, err := s.FindPersonalWalletTx(ctx, tx, userID)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, ErrWalletNotFound) {
+		return uuid.Nil, err
+	}
+
+	err = tx.QueryRow(ctx, `
+		INSERT INTO giki_sports.wallets (user_id, name, type, status, currency)
+		VALUES ($1, 'Personal Wallet', 'PERSONAL', 'ACTIVE', 'PKR')
+		ON CONFLICT (user_id) WHERE type = 'PERSONAL' DO NOTHING
+		RETURNING id;
+	`, userID).Scan(&id)
+	if err == nil {
+		return id, nil
+	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return uuid.Nil, fmt.Errorf("failed to provision personal wallet: %w", err)
+	}
+
+	return s.FindPersonalWalletTx(ctx, tx, userID)
+}
+
+const (
+	cashierClearingWalletName = "Cashier Desk Clearing"
+	txTypeCashTopUp           = "CASH_TOPUP"
+	cashReceiptPrefix         = "cash_receipt:"
+)
+
+// CashierTopUp atomically credits a user's personal PKR wallet from the Cashier Desk Clearing system liability account,
+// enforces receipt idempotency via UNIQUE(type, reference_id), and records an immutable audit_logs entry on initial posting.
+func (s *Service) CashierTopUp(ctx context.Context, params CashierTopUpParams) (*CashierTopUpResult, error) {
+	if params.CashierID == uuid.Nil || params.TargetUserID == uuid.Nil {
+		return nil, fmt.Errorf("%w: cashierId and targetUserId must be non-nil UUIDs", ErrWalletNotFound)
+	}
+	if params.AmountPaisa <= 0 {
+		return nil, ErrInvalidAmount
+	}
+
+	receiptRef, err := normalizeReceiptRef(params.ReceiptRef)
+	if err != nil {
+		return nil, err
+	}
+
+	tx, err := s.pool.BeginTx(ctx, pgx.TxOptions{IsoLevel: pgx.ReadCommitted})
+	if err != nil {
+		return nil, fmt.Errorf("failed to begin cash top-up transaction: %w", err)
+	}
+	defer func() {
+		_ = tx.Rollback(ctx)
+	}()
+
+	// Verify target user exists before provisioning or crediting a wallet.
+	var userExists int
+	err = tx.QueryRow(ctx, `SELECT 1 FROM giki_sports.users WHERE id = $1;`, params.TargetUserID).Scan(&userExists)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrTargetUserNotFound
+		}
+		return nil, fmt.Errorf("failed to verify target user: %w", err)
+	}
+
+	clearingWalletID, err := s.FindOrCreateSystemWalletTx(ctx, tx, cashierClearingWalletName, WalletTypeLiability, "PKR")
+	if err != nil {
+		return nil, err
+	}
+
+	personalWalletID, err := s.FindOrCreatePersonalWalletTx(ctx, tx, params.TargetUserID)
+	if err != nil {
+		return nil, err
+	}
+
+	desc := strings.TrimSpace(params.Description)
+	if desc == "" {
+		desc = fmt.Sprintf("Cashier desk top-up (receipt %s)", receiptRef)
+	}
+
+	postRes, err := s.PostTransactionTx(ctx, tx, TransferParams{
+		SenderWalletID:   clearingWalletID,
+		ReceiverWalletID: personalWalletID,
+		Amount:           params.AmountPaisa,
+		Type:             txTypeCashTopUp,
+		ReferenceID:      cashReceiptPrefix + receiptRef,
+		Description:      desc,
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	var derivedBalance int64
+	if err := tx.QueryRow(ctx, `
+		SELECT COALESCE(SUM(amount), 0)
+		FROM giki_sports.wallet_ledger_entries
+		WHERE wallet_id = $1;
+	`, personalWalletID).Scan(&derivedBalance); err != nil {
+		return nil, fmt.Errorf("failed to derive updated wallet balance: %w", err)
+	}
+
+	if !postRes.AlreadyPosted {
+		detailsBytes, marshalErr := json.Marshal(map[string]any{
+			"target_user_id": params.TargetUserID.String(),
+			"wallet_id":      personalWalletID.String(),
+			"amount_paisa":   params.AmountPaisa,
+			"currency":       "PKR",
+			"receipt_ref":    receiptRef,
+		})
+		if marshalErr != nil {
+			return nil, fmt.Errorf("failed to marshal cash top-up audit details: %w", marshalErr)
+		}
+
+		var ipVal any
+		if ip := strings.TrimSpace(params.IPAddress); ip != "" {
+			if len(ip) > 45 {
+				ip = ip[:45]
+			}
+			ipVal = ip
+		}
+		var uaVal any
+		if ua := strings.TrimSpace(params.UserAgent); ua != "" {
+			uaVal = ua
+		}
+
+		if _, err := tx.Exec(ctx, `
+			INSERT INTO giki_sports.audit_logs (actor_id, action, target_type, target_id, details, ip_address, user_agent, status)
+			VALUES ($1, 'wallet.cash_topup', 'wallet_transaction', $2, $3, $4, $5, 'SUCCESS');
+		`, params.CashierID, postRes.TransactionID, string(detailsBytes), ipVal, uaVal); err != nil {
+			return nil, fmt.Errorf("failed to record cash top-up audit log: %w", err)
+		}
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit cash top-up transaction: %w", err)
+	}
+
+	return &CashierTopUpResult{
+		TransactionID: postRes.TransactionID,
+		WalletID:      personalWalletID,
+		TargetUserID:  params.TargetUserID,
+		AmountPaisa:   params.AmountPaisa,
+		Currency:      "PKR",
+		BalancePaisa:  derivedBalance,
+		ReceiptRef:    receiptRef,
+		AlreadyPosted: postRes.AlreadyPosted,
+	}, nil
+}
+
+func normalizeReceiptRef(raw string) (string, error) {
+	ref := strings.TrimSpace(raw)
+	if len(ref) == 0 || len(ref) > 80 {
+		return "", ErrInvalidReceiptRef
+	}
+	for _, r := range ref {
+		if unicode.IsControl(r) || unicode.IsSpace(r) {
+			return "", ErrInvalidReceiptRef
+		}
+	}
+	return ref, nil
 }

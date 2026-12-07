@@ -18,6 +18,8 @@ func cleanEnv(t *testing.T) {
 		"AUTH_COOKIE_NAME", "AUTH_COOKIE_SECURE", "SESSION_COOKIE_SECURE", "AUTH_COOKIE_PATH",
 		"AUTH_COOKIE_SAMESITE", "AUTH_TRUSTED_ORIGINS", "AUTH_LOGIN_RATE_LIMIT",
 		"AUTH_LOGIN_RATE_WINDOW", "AUTH_LOGIN_MAX_CONCURRENT", "AUTH_REQUEST_TIMEOUT",
+		"JAZZCASH_MERCHANT_ID", "JAZZCASH_PASSWORD", "JAZZCASH_INTEGRITY_SALT",
+		"JAZZCASH_BASE_URL", "JAZZCASH_CARD_PATH", "JAZZCASH_RETURN_URL",
 	}
 	for _, k := range keys {
 		t.Setenv(k, "")
@@ -298,5 +300,39 @@ func TestConfig_AuthSettings(t *testing.T) {
 	}
 	if cfg2.Auth.RequestTimeout != 10*time.Second {
 		t.Errorf("expected 10s, got %v", cfg2.Auth.RequestTimeout)
+	}
+}
+
+func TestConfig_PaymentJazzCashSettings(t *testing.T) {
+	cleanEnv(t)
+	t.Setenv("DB_NAME", "testdb")
+	t.Setenv("DB_USER", "testuser")
+	t.Setenv("DB_PASSWORD", "secret")
+
+	cfg, err := LoadFromEnv()
+	if err != nil {
+		t.Fatalf("expected valid default config, got: %v", err)
+	}
+	if cfg.Payment.JazzCash.MerchantID != "MC_DEV_GIKI" {
+		t.Errorf("expected default MerchantID 'MC_DEV_GIKI', got %q", cfg.Payment.JazzCash.MerchantID)
+	}
+
+	t.Setenv("JAZZCASH_MERCHANT_ID", "MC_PROD_999")
+	t.Setenv("JAZZCASH_PASSWORD", "super_secret_pw")
+	t.Setenv("JAZZCASH_INTEGRITY_SALT", "super_secret_salt")
+	t.Setenv("JAZZCASH_BASE_URL", "https://payments.jazzcash.com.pk/")
+	t.Setenv("JAZZCASH_CARD_PATH", "/custom/card")
+	t.Setenv("JAZZCASH_RETURN_URL", "https://sports.giki.edu.pk/wallet")
+
+	cfg2, err := LoadFromEnv()
+	if err != nil {
+		t.Fatalf("expected valid overridden JazzCash config, got: %v", err)
+	}
+	if cfg2.Payment.JazzCash.BaseURL != "https://payments.jazzcash.com.pk" {
+		t.Errorf("expected trailing slash trimmed, got %q", cfg2.Payment.JazzCash.BaseURL)
+	}
+	redacted := cfg2.Payment.JazzCash.String()
+	if strings.Contains(redacted, "super_secret_pw") || strings.Contains(redacted, "super_secret_salt") {
+		t.Fatalf("CRITICAL SECURITY FLAW: JazzCashConfig.String() leaked secrets: %s", redacted)
 	}
 }
