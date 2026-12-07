@@ -9,6 +9,7 @@ import (
 	"log"
 	"mime"
 	"net/url"
+	"strconv"
 	"strings"
 	"time"
 
@@ -66,6 +67,7 @@ type UpdateFacilityRequest struct {
 // Handler provides HTTP handlers for facility read and write endpoints.
 type Handler struct {
 	repo         Repository
+	scheduleSvc  *ScheduleService
 	queryTimeout time.Duration
 }
 
@@ -76,6 +78,7 @@ func NewHandler(repo Repository, queryTimeout time.Duration) *Handler {
 	}
 	return &Handler{
 		repo:         repo,
+		scheduleSvc:  DefaultScheduleService(),
 		queryTimeout: queryTimeout,
 	}
 }
@@ -84,6 +87,14 @@ func NewHandler(repo Repository, queryTimeout time.Duration) *Handler {
 func (h *Handler) RegisterRoutes(router fiber.Router) {
 	router.Get("/facilities", h.List)
 	router.Get("/facilities/:slug", h.GetBySlug)
+}
+
+// RegisterEligibilityRoute mounts the authenticated GET /facilities/:slug/eligibility endpoint.
+func (h *Handler) RegisterEligibilityRoute(router fiber.Router, middleware ...fiber.Handler) {
+	handlers := make([]fiber.Handler, 0, len(middleware)+1)
+	handlers = append(handlers, middleware...)
+	handlers = append(handlers, h.CheckEligibility)
+	router.Get("/facilities/:slug/eligibility", handlers...)
 }
 
 // RegisterScheduleUpdateRoute mounts the protected PUT /facilities/:slug/schedules/:id endpoint
@@ -188,6 +199,95 @@ func (h *Handler) GetBySlug(c *fiber.Ctx) error {
 	}
 
 	return c.Status(fiber.StatusOK).JSON(ToFacilityResponse(*fac))
+}
+
+// CheckEligibility handles GET /api/facilities/:slug/eligibility for authenticated users.
+func (h *Handler) CheckEligibility(c *fiber.Ctx) error {
+	c.Set("Cache-Control", "no-store")
+	c.Set("Pragma", "no-cache")
+
+	principal, ok := authentication.GetPrincipal(c)
+	if !ok || principal == nil || principal.User == nil || principal.User.ID == uuid.Nil {
+		return c.Status(fiber.StatusUnauthorized).JSON(ErrorResponse{
+			Error: "unauthorized: authentication required",
+		})
+	}
+
+	slug := strings.TrimSpace(c.Params("slug"))
+	if slug == "" {
+		return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{Error: "facility not found"})
+	}
+
+	evalTS, err := parsePKTEvaluationTime(c.Query("dayOfWeek"), c.Query("time"), time.Now())
+	if err != nil {
+		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{Error: err.Error()})
+	}
+
+	ctx, cancel := requestContext(c, h.queryTimeout)
+	defer cancel()
+
+	fac, err := h.repo.GetBySlug(ctx, slug)
+	if err != nil {
+		if errors.Is(err, ErrNotFound) {
+			return c.Status(fiber.StatusNotFound).JSON(ErrorResponse{Error: "facility not found"})
+		}
+		if errors.Is(err, context.DeadlineExceeded) {
+			return c.Status(fiber.StatusServiceUnavailable).JSON(ErrorResponse{Error: "service unavailable: request timed out"})
+		}
+		log.Printf("[ERROR] Eligibility lookup for %q failed: %v", slug, err)
+		return c.Status(fiber.StatusInternalServerError).JSON(ErrorResponse{Error: "internal server error"})
+	}
+
+	svc := h.scheduleSvc
+	if svc == nil {
+		svc = DefaultScheduleService()
+	}
+	decision := svc.EvaluateFacilityAccessAt(principal.User, fac, evalTS)
+
+	windowsDTO := make([]ScheduleResponse, 0, len(decision.MatchingWindows))
+	for _, s := range decision.MatchingWindows {
+		windowsDTO = append(windowsDTO, ToScheduleResponse(s))
+	}
+
+	return c.Status(fiber.StatusOK).JSON(EligibilityResponse{
+		FacilitySlug:    fac.Slug,
+		FacilityStatus:  string(decision.FacilityStatus),
+		Allowed:         decision.Allowed,
+		MatchedPolicy:   decision.MatchedPolicy,
+		MatchedAudience: decision.MatchedAudience,
+		Reason:          decision.Reason,
+		EvaluatedAtPKT:  evalTS.In(pktLocation).Format(time.RFC3339),
+		MatchingWindows: windowsDTO,
+	})
+}
+
+func parsePKTEvaluationTime(dayParam, timeParam string, now time.Time) (time.Time, error) {
+	pktNow := now.In(pktLocation)
+	if strings.TrimSpace(dayParam) == "" && strings.TrimSpace(timeParam) == "" {
+		return pktNow, nil
+	}
+
+	targetDay := isoWeekday(pktNow.Weekday())
+	if strings.TrimSpace(dayParam) != "" {
+		d, err := strconv.Atoi(strings.TrimSpace(dayParam))
+		if err != nil || d < 1 || d > 7 {
+			return time.Time{}, errors.New("dayOfWeek must be an integer between 1 and 7")
+		}
+		targetDay = d
+	}
+
+	wallSec := pktNow.Hour()*3600 + pktNow.Minute()*60 + pktNow.Second()
+	if strings.TrimSpace(timeParam) != "" {
+		parsed, err := ParseWallClockSeconds(strings.TrimSpace(timeParam), false)
+		if err != nil {
+			return time.Time{}, fmt.Errorf("time %w", err)
+		}
+		wallSec = parsed
+	}
+
+	// Anchor onto a canonical Monday-start week (2026-04-06 is Monday) in PKT.
+	baseMonday := time.Date(2026, 4, 6, 0, 0, 0, 0, pktLocation)
+	return baseMonday.AddDate(0, 0, targetDay-1).Add(time.Duration(wallSec) * time.Second), nil
 }
 
 // CreateFacility handles POST /api/facilities.

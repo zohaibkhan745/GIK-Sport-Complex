@@ -287,7 +287,12 @@ type Facility struct {
 // EffectiveStatus resolves the operational status, auto-reverting non-active statuses
 // to StatusActive when statusUntil has elapsed.
 func (f *Facility) EffectiveStatus() OperationalStatus {
-	if f.Status != StatusActive && f.StatusUntil != nil && !time.Now().Before(*f.StatusUntil) {
+	return f.EffectiveStatusAt(time.Now())
+}
+
+// EffectiveStatusAt resolves the operational status at a specific reference timestamp.
+func (f *Facility) EffectiveStatusAt(now time.Time) OperationalStatus {
+	if f.Status != StatusActive && f.StatusUntil != nil && !now.Before(*f.StatusUntil) {
 		return StatusActive
 	}
 	return f.Status

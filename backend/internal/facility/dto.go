@@ -41,6 +41,18 @@ type ErrorResponse struct {
 	Error string `json:"error"`
 }
 
+// EligibilityResponse represents GET /api/facilities/:slug/eligibility.
+type EligibilityResponse struct {
+	FacilitySlug    string             `json:"facilitySlug"`
+	FacilityStatus  string             `json:"facilityStatus"`
+	Allowed         bool               `json:"allowed"`
+	MatchedPolicy   string             `json:"matchedPolicy,omitempty"`
+	MatchedAudience string             `json:"matchedAudience,omitempty"`
+	Reason          string             `json:"reason"`
+	EvaluatedAtPKT  string             `json:"evaluatedAtPkt"`
+	MatchingWindows []ScheduleResponse `json:"matchingWindows"`
+}
+
 // ToFacilityResponse converts a domain Facility into an external FacilityResponse DTO.
 // Ensures that Schedules is always a non-nil slice ([]).
 // If a non-active status had a statusUntil time that has elapsed, it resolves to "active".

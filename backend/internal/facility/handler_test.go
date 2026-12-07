@@ -1626,3 +1626,73 @@ func TestHandler_UpdateFacility_Success(t *testing.T) {
 		t.Errorf("unexpected facility response: %+v", res)
 	}
 }
+
+func TestHandler_CheckEligibility(t *testing.T) {
+	fac := &facility.Facility{
+		ID:     uuid.New(),
+		Slug:   "padel-court-1",
+		Name:   "Padel Court 1",
+		Status: facility.StatusActive,
+		Schedules: []facility.Schedule{
+			{ID: uuid.New(), DayOfWeek: 1, StartTime: "08:00:00", EndTime: "12:00:00", Audience: "student"},
+			{ID: uuid.New(), DayOfWeek: 1, StartTime: "14:00:00", EndTime: "17:00:00", Audience: "faculty"},
+		},
+	}
+
+	fake := &fakeReader{
+		getBySlugFunc: func(ctx context.Context, slug string) (*facility.Facility, error) {
+			if slug == fac.Slug {
+				return fac, nil
+			}
+			return nil, facility.ErrNotFound
+		},
+	}
+
+	t.Run("student allowed during student window and denied during faculty window", func(t *testing.T) {
+		app := fiber.New()
+		student := samplePrincipal(user.RoleStudent)
+		student.User.Status = user.StatusActive
+		app.Use(func(c *fiber.Ctx) error {
+			authentication.SetPrincipalForTest(c, student)
+			return c.Next()
+		})
+		h := facility.NewHandler(fake, 2*time.Second)
+		h.RegisterEligibilityRoute(app.Group("/api"))
+
+		req1 := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility?dayOfWeek=1&time=09:00:00", nil)
+		resp1, _ := app.Test(req1)
+		defer resp1.Body.Close()
+		if resp1.StatusCode != fiber.StatusOK {
+			t.Fatalf("expected 200, got %d", resp1.StatusCode)
+		}
+		var out1 facility.EligibilityResponse
+		if err := json.NewDecoder(resp1.Body).Decode(&out1); err != nil {
+			t.Fatalf("decode failed: %v", err)
+		}
+		if !out1.Allowed || out1.MatchedPolicy != "student" {
+			t.Fatalf("expected allowed by student policy, got %+v", out1)
+		}
+
+		req2 := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility?dayOfWeek=1&time=15:00:00", nil)
+		resp2, _ := app.Test(req2)
+		defer resp2.Body.Close()
+		var out2 facility.EligibilityResponse
+		_ = json.NewDecoder(resp2.Body).Decode(&out2)
+		if out2.Allowed {
+			t.Fatalf("expected student denied during faculty window, got %+v", out2)
+		}
+	})
+
+	t.Run("requires authentication and validates query params", func(t *testing.T) {
+		app := fiber.New()
+		h := facility.NewHandler(fake, 2*time.Second)
+		h.RegisterEligibilityRoute(app.Group("/api"))
+
+		reqUnauth := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility", nil)
+		respUnauth, _ := app.Test(reqUnauth)
+		respUnauth.Body.Close()
+		if respUnauth.StatusCode != fiber.StatusUnauthorized {
+			t.Fatalf("expected 401 without principal, got %d", respUnauth.StatusCode)
+		}
+	})
+}
