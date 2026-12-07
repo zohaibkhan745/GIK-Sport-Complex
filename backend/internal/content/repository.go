@@ -273,7 +273,7 @@ func (r *PostgresRepository) CreateDraft(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin draft create transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	const insertDraftSQL = `
 		INSERT INTO giki_sports.content_items (
@@ -428,7 +428,7 @@ func (r *PostgresRepository) UpdateDraft(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin draft update transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Execute UPDATE enforcing status = 'draft' in the write itself
 	const updateDraftSQL = `
@@ -527,7 +527,7 @@ func (r *PostgresRepository) PublishDraft(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin publish transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Lock the target row and inspect the current version
 	const selectForUpdateSQL = `
