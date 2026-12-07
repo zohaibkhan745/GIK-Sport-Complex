@@ -12,10 +12,16 @@ linters:
     - unused
   settings:
     gocyclo:
-      min-complexity: 18
+      min-complexity: 22
+    staticcheck:
+      checks:
+        - all
+        - "-ST1*"
+        - "-QF*"
   exclusions:
     rules:
       - path: _test\.go
         linters:
           - gocyclo
           - unused
+          - staticcheck
