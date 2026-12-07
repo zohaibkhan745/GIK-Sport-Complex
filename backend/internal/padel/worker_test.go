@@ -146,8 +146,7 @@ func TestHoldCleanerWorker_BackgroundTicker(t *testing.T) {
 	success := false
 	deadline := time.Now().Add(250 * time.Millisecond)
 	for time.Now().Before(deadline) {
-		s := repo.slots[slotID]
-		if s.Status == SlotStatusAvailable {
+		if s, ok := repo.getSlotSnapshot(slotID); ok && s.Status == SlotStatusAvailable {
 			success = true
 			break
 		}

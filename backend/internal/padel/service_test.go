@@ -2,6 +2,7 @@ package padel
 
 import (
 	"context"
+	"sync"
 	"testing"
 	"time"
 
@@ -9,6 +10,7 @@ import (
 )
 
 type mockRepository struct {
+	mu            sync.RWMutex
 	facilities    []FacilitySummaryDTO
 	slots         map[uuid.UUID]Slot
 	userBookings  []UserBookingDTO
@@ -36,6 +38,8 @@ func (m *mockRepository) GetPadelFacilities(ctx context.Context) ([]FacilitySumm
 }
 
 func (m *mockRepository) FindSlots(ctx context.Context, facilityID uuid.UUID, startFrom, startBefore time.Time) ([]Slot, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	var result []Slot
 	for _, s := range m.slots {
 		if s.FacilityID == facilityID && !s.StartTime.Before(startFrom) && s.StartTime.Before(startBefore) {
@@ -46,6 +50,8 @@ func (m *mockRepository) FindSlots(ctx context.Context, facilityID uuid.UUID, st
 }
 
 func (m *mockRepository) GetSlotByID(ctx context.Context, id uuid.UUID) (*Slot, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
 	s, ok := m.slots[id]
 	if !ok {
 		return nil, ErrSlotNotFound
@@ -53,12 +59,23 @@ func (m *mockRepository) GetSlotByID(ctx context.Context, id uuid.UUID) (*Slot, 
 	return &s, nil
 }
 
+func (m *mockRepository) getSlotSnapshot(id uuid.UUID) (Slot, bool) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	s, ok := m.slots[id]
+	return s, ok
+}
+
 func (m *mockRepository) CreateSlot(ctx context.Context, slot *Slot) (*Slot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	m.slots[slot.ID] = *slot
 	return slot, nil
 }
 
 func (m *mockRepository) BatchCreateSlots(ctx context.Context, slots []Slot) (int, int, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	created := 0
 	skipped := 0
 	for _, s := range slots {
@@ -80,6 +97,8 @@ func (m *mockRepository) BatchCreateSlots(ctx context.Context, slots []Slot) (in
 }
 
 func (m *mockRepository) UpdateSlot(ctx context.Context, id uuid.UUID, pricePaisa *int64, status *SlotStatus) (*Slot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	s, ok := m.slots[id]
 	if !ok {
 		return nil, ErrSlotNotFound
@@ -98,6 +117,8 @@ func (m *mockRepository) UpdateSlot(ctx context.Context, id uuid.UUID, pricePais
 }
 
 func (m *mockRepository) HoldSlot(ctx context.Context, slotID uuid.UUID, userID uuid.UUID, now time.Time, holdDuration time.Duration) (*Slot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	s, ok := m.slots[slotID]
 	if !ok {
 		return nil, ErrSlotNotFound
@@ -124,6 +145,8 @@ func (m *mockRepository) HoldSlot(ctx context.Context, slotID uuid.UUID, userID 
 }
 
 func (m *mockRepository) ReleaseHold(ctx context.Context, slotID uuid.UUID, userID uuid.UUID) (*Slot, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	s, ok := m.slots[slotID]
 	if !ok {
 		return nil, ErrSlotNotFound
@@ -142,6 +165,8 @@ func (m *mockRepository) ReleaseHold(ctx context.Context, slotID uuid.UUID, user
 }
 
 func (m *mockRepository) CleanExpiredHolds(ctx context.Context, now time.Time) (int64, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
 	var count int64
 	for id, s := range m.slots {
 		if s.Status == SlotStatusHeld && s.HoldExpiresAt != nil && !now.Before(*s.HoldExpiresAt) {
