@@ -508,7 +508,7 @@ func (r *PostgresRepository) UpdateScheduleWithAudit(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin schedule update transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Select existing schedule with FOR UPDATE OF s to capture previous window and verify facility ownership
 	const selectExistingSQL = `
@@ -702,7 +702,7 @@ func (r *PostgresRepository) DeleteScheduleWithAudit(
 	if err != nil {
 		return fmt.Errorf("failed to begin schedule delete transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Select existing schedule with FOR UPDATE OF s to capture previous window and verify facility ownership
 	const selectExistingSQL = `
@@ -851,7 +851,7 @@ func (r *PostgresRepository) CreateScheduleWithAudit(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin schedule create transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Resolve the facility by slug
 	const selectFacilitySQL = `
@@ -1016,7 +1016,7 @@ func (r *PostgresRepository) CreateFacilityWithAudit(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin facility create transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	const insertFacilitySQL = `
 		INSERT INTO giki_sports.facilities (
@@ -1169,7 +1169,7 @@ func (r *PostgresRepository) UpdateFacilityWithAudit(
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin facility update transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Lock the facility row with FOR UPDATE
 	const selectExistingSQL = `
