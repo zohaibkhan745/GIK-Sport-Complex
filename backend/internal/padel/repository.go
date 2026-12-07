@@ -349,7 +349,6 @@ func (r *PostgresRepository) UpdateSlot(ctx context.Context, id uuid.UUID, price
 		}
 		updateSQL += fmt.Sprintf(", status = $%d", argIdx)
 		args = append(args, string(*status))
-		argIdx++
 	}
 
 	updateSQL += `

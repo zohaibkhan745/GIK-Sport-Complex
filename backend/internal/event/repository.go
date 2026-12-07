@@ -198,6 +198,14 @@ func (r *PostgresRepository) PreviewConflicts(ctx context.Context, facilityID uu
 	return previews, nil
 }
 
+type lockedClashBooking struct {
+	ID       uuid.UUID
+	SlotID   uuid.UUID
+	UserID   uuid.UUID
+	Status   string
+	FeePaisa int64
+}
+
 // CreateEventWithClashResolution atomically creates an event reservation, detects all overlapping slots
 // and confirmed Padel bookings, cancels and 100%-refunds those bookings to user wallets, blocks the
 // overlapping slots, and records an FR-09 audit trail entry inside one PostgreSQL transaction (FR-08, QR-05).
@@ -223,193 +231,218 @@ func (r *PostgresRepository) CreateEventWithClashResolution(
 	}
 	defer func() { _ = tx.Rollback(ctx) }()
 
-	// 1. Lock the target facility row FOR UPDATE to serialize concurrent event blockouts on the same facility.
+	facSlug, facName, err := lockFacilityAndCheckEventOverlapTx(ctx, tx, input)
+	if err != nil {
+		return nil, err
+	}
+
+	slotIDs, err := lockOverlappingSlotIDsTx(ctx, tx, input.FacilityID, input.StartTime, input.EndTime)
+	if err != nil {
+		return nil, err
+	}
+
+	bookingsToCancel, err := lockCancelableBookingsTx(ctx, tx, slotIDs)
+	if err != nil {
+		return nil, err
+	}
+
+	cancelledSummaries, totalRefund, err := r.refundAndCancelBookingsTx(ctx, tx, bookingsToCancel, input.Title, audit.ActorID, now)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := blockOverlappingSlotsTx(ctx, tx, slotIDs, now); err != nil {
+		return nil, err
+	}
+
+	ev, err := insertScheduledEventTx(ctx, tx, input, facSlug, facName, audit.ActorID, now)
+	if err != nil {
+		return nil, err
+	}
+
+	if err := r.insertEventCreateAuditTx(ctx, tx, ev, audit, len(slotIDs), cancelledSummaries, totalRefund, now); err != nil {
+		return nil, err
+	}
+
+	if r.beforeCommitHook != nil {
+		r.beforeCommitHook(ctx)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit event creation transaction: %w", err)
+	}
+
+	return &CreateEventResult{
+		Event:             ev,
+		BlockedSlotCount:  len(slotIDs),
+		CancelledBookings: cancelledSummaries,
+		TotalRefundPaisa:  totalRefund,
+	}, nil
+}
+
+func lockFacilityAndCheckEventOverlapTx(ctx context.Context, tx pgx.Tx, input CreateEventInput) (string, string, error) {
 	var facSlug, facName string
-	err = tx.QueryRow(ctx, `
-		SELECT slug, name
-		FROM giki_sports.facilities
-		WHERE id = $1
-		FOR UPDATE;
+	err := tx.QueryRow(ctx, `
+		SELECT slug, name FROM giki_sports.facilities WHERE id = $1 FOR UPDATE;
 	`, input.FacilityID).Scan(&facSlug, &facName)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrFacilityNotFound
+			return "", "", ErrFacilityNotFound
 		}
-		return nil, fmt.Errorf("failed to lock facility %s: %w", input.FacilityID, err)
+		return "", "", fmt.Errorf("failed to lock facility %s: %w", input.FacilityID, err)
 	}
 
-	// 2. Prevent overlapping SCHEDULED events on the same facility.
 	var overlappingEventID uuid.UUID
 	err = tx.QueryRow(ctx, `
-		SELECT id
-		FROM giki_sports.events
-		WHERE facility_id = $1
-		  AND status = 'SCHEDULED'
-		  AND start_time < $2
-		  AND end_time > $3
+		SELECT id FROM giki_sports.events
+		WHERE facility_id = $1 AND status = 'SCHEDULED' AND start_time < $2 AND end_time > $3
 		LIMIT 1;
 	`, input.FacilityID, input.EndTime, input.StartTime).Scan(&overlappingEventID)
 	if err == nil {
-		return nil, ErrEventOverlap
-	} else if !errors.Is(err, pgx.ErrNoRows) {
-		return nil, fmt.Errorf("failed to check overlapping events: %w", err)
+		return "", "", ErrEventOverlap
 	}
+	if !errors.Is(err, pgx.ErrNoRows) {
+		return "", "", fmt.Errorf("failed to check overlapping events: %w", err)
+	}
+	return facSlug, facName, nil
+}
 
-	// 3. Lock all overlapping padel_slots in deterministic ID order.
-	slotRows, err := tx.Query(ctx, `
-		SELECT id
-		FROM giki_sports.padel_slots
-		WHERE facility_id = $1
-		  AND start_time < $2
-		  AND end_time > $3
-		ORDER BY id ASC
-		FOR UPDATE;
-	`, input.FacilityID, input.EndTime, input.StartTime)
+func lockOverlappingSlotIDsTx(ctx context.Context, tx pgx.Tx, facilityID uuid.UUID, startTime, endTime time.Time) ([]uuid.UUID, error) {
+	rows, err := tx.Query(ctx, `
+		SELECT id FROM giki_sports.padel_slots
+		WHERE facility_id = $1 AND start_time < $2 AND end_time > $3
+		ORDER BY id ASC FOR UPDATE;
+	`, facilityID, endTime, startTime)
 	if err != nil {
 		return nil, fmt.Errorf("failed to lock overlapping slots: %w", err)
 	}
+	defer rows.Close()
 
 	slotIDs := make([]uuid.UUID, 0)
-	for slotRows.Next() {
+	for rows.Next() {
 		var sID uuid.UUID
-		if err := slotRows.Scan(&sID); err != nil {
-			slotRows.Close()
+		if err := rows.Scan(&sID); err != nil {
 			return nil, fmt.Errorf("failed to scan overlapping slot ID: %w", err)
 		}
 		slotIDs = append(slotIDs, sID)
 	}
-	if err := slotRows.Err(); err != nil {
-		slotRows.Close()
+	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("overlapping slots iteration error: %w", err)
 	}
-	slotRows.Close()
+	return slotIDs, nil
+}
 
-	// 4. Lock any active bookings on those overlapping slots and detect conflicts.
-	type lockedBooking struct {
-		ID       uuid.UUID
-		SlotID   uuid.UUID
-		UserID   uuid.UUID
-		Status   string
-		FeePaisa int64
+func lockCancelableBookingsTx(ctx context.Context, tx pgx.Tx, slotIDs []uuid.UUID) ([]lockedClashBooking, error) {
+	if len(slotIDs) == 0 {
+		return nil, nil
 	}
-	var bookingsToCancel []lockedBooking
+	rows, err := tx.Query(ctx, `
+		SELECT id, slot_id, user_id, status, fee_paisa
+		FROM giki_sports.padel_bookings
+		WHERE slot_id = ANY($1) AND status IN ('CONFIRMED', 'CHECKED_IN')
+		ORDER BY id ASC FOR UPDATE;
+	`, slotIDs)
+	if err != nil {
+		return nil, fmt.Errorf("failed to lock overlapping bookings: %w", err)
+	}
+	defer rows.Close()
 
-	if len(slotIDs) > 0 {
-		bRows, err := tx.Query(ctx, `
-			SELECT id, slot_id, user_id, status, fee_paisa
-			FROM giki_sports.padel_bookings
-			WHERE slot_id = ANY($1)
-			  AND status IN ('CONFIRMED', 'CHECKED_IN')
-			ORDER BY id ASC
-			FOR UPDATE;
-		`, slotIDs)
-		if err != nil {
-			return nil, fmt.Errorf("failed to lock overlapping bookings: %w", err)
+	var out []lockedClashBooking
+	for rows.Next() {
+		var lb lockedClashBooking
+		if err := rows.Scan(&lb.ID, &lb.SlotID, &lb.UserID, &lb.Status, &lb.FeePaisa); err != nil {
+			return nil, fmt.Errorf("failed to scan overlapping booking: %w", err)
 		}
-		for bRows.Next() {
-			var lb lockedBooking
-			if err := bRows.Scan(&lb.ID, &lb.SlotID, &lb.UserID, &lb.Status, &lb.FeePaisa); err != nil {
-				bRows.Close()
-				return nil, fmt.Errorf("failed to scan overlapping booking: %w", err)
-			}
-			if lb.Status == "CHECKED_IN" {
-				bRows.Close()
-				return nil, ErrCheckedInBookingClash
-			}
-			bookingsToCancel = append(bookingsToCancel, lb)
+		if lb.Status == "CHECKED_IN" {
+			return nil, ErrCheckedInBookingClash
 		}
-		if err := bRows.Err(); err != nil {
-			bRows.Close()
-			return nil, fmt.Errorf("overlapping bookings iteration error: %w", err)
-		}
-		bRows.Close()
+		out = append(out, lb)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("overlapping bookings iteration error: %w", err)
+	}
+	return out, nil
+}
+
+func (r *PostgresRepository) refundAndCancelBookingsTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	bookings []lockedClashBooking,
+	eventTitle string,
+	actorID uuid.UUID,
+	now time.Time,
+) ([]CancelledBookingSummary, int64, error) {
+	summaries := make([]CancelledBookingSummary, 0, len(bookings))
+	if len(bookings) == 0 {
+		return summaries, 0, nil
+	}
+	sysWalletID, err := r.walletSvc.FindOrCreateSystemWalletTx(ctx, tx, "Sports Revenue", wallet.WalletTypeRevenue, "PKR")
+	if err != nil {
+		return nil, 0, fmt.Errorf("failed to resolve system revenue wallet: %w", err)
 	}
 
-	// 5. Cancel and 100%-refund all overlapping CONFIRMED bookings inside the same transaction.
-	cancelledSummaries := make([]CancelledBookingSummary, 0, len(bookingsToCancel))
+	cancelReason := fmt.Sprintf("Automatic event clash cancellation: %s", eventTitle)
 	var totalRefund int64
-
-	if len(bookingsToCancel) > 0 {
-		sysWalletID, err := r.walletSvc.FindOrCreateSystemWalletTx(ctx, tx, "Sports Revenue", wallet.WalletTypeRevenue, "PKR")
+	for _, lb := range bookings {
+		userWalletID, err := r.walletSvc.FindPersonalWalletTx(ctx, tx, lb.UserID)
 		if err != nil {
-			return nil, fmt.Errorf("failed to resolve system revenue wallet: %w", err)
+			return nil, 0, fmt.Errorf("failed to resolve personal wallet for user %s: %w", lb.UserID, err)
 		}
-
-		cancelReason := fmt.Sprintf("Automatic event clash cancellation: %s", input.Title)
-
-		for _, lb := range bookingsToCancel {
-			userWalletID, err := r.walletSvc.FindPersonalWalletTx(ctx, tx, lb.UserID)
-			if err != nil {
-				return nil, fmt.Errorf("failed to resolve personal wallet for user %s: %w", lb.UserID, err)
-			}
-
-			refundParams := wallet.TransferParams{
-				SenderWalletID:   sysWalletID,
-				ReceiverWalletID: userWalletID,
-				Amount:           lb.FeePaisa,
-				Type:             "PADEL_REFUND",
-				ReferenceID:      fmt.Sprintf("padel_refund:%s", lb.ID.String()),
-				Description:      fmt.Sprintf("100%% event clash refund for booking %s (%s)", lb.ID.String(), input.Title),
-			}
-			postResult, err := r.walletSvc.PostTransactionTx(ctx, tx, refundParams)
-			if err != nil {
-				return nil, fmt.Errorf("failed to refund booking %s: %w", lb.ID, err)
-			}
-
-			if _, err := tx.Exec(ctx, `
-				UPDATE giki_sports.padel_bookings
-				SET status = 'CANCELLED',
-				    cancelled_at = $2,
-				    cancelled_by = $3,
-				    cancellation_reason = $4,
-				    refund_transaction_id = $5,
-				    updated_at = $2
-				WHERE id = $1;
-			`, lb.ID, now, audit.ActorID, cancelReason, postResult.TransactionID); err != nil {
-				return nil, fmt.Errorf("failed to cancel booking %s: %w", lb.ID, err)
-			}
-
-			cancelledSummaries = append(cancelledSummaries, CancelledBookingSummary{
-				BookingID:           lb.ID,
-				SlotID:              lb.SlotID,
-				UserID:              lb.UserID,
-				FeePaisa:            lb.FeePaisa,
-				RefundTransactionID: postResult.TransactionID,
-			})
-			totalRefund += lb.FeePaisa
+		postResult, err := r.walletSvc.PostTransactionTx(ctx, tx, wallet.TransferParams{
+			SenderWalletID:   sysWalletID,
+			ReceiverWalletID: userWalletID,
+			Amount:           lb.FeePaisa,
+			Type:             "PADEL_REFUND",
+			ReferenceID:      fmt.Sprintf("padel_refund:%s", lb.ID.String()),
+			Description:      fmt.Sprintf("100%% event clash refund for booking %s (%s)", lb.ID.String(), eventTitle),
+		})
+		if err != nil {
+			return nil, 0, fmt.Errorf("failed to refund booking %s: %w", lb.ID, err)
 		}
-	}
-
-	// 6. Block all overlapping slots (AVAILABLE, HELD, and formerly BOOKED) so no hold/checkout can occur.
-	if len(slotIDs) > 0 {
 		if _, err := tx.Exec(ctx, `
-			UPDATE giki_sports.padel_slots
-			SET status = 'BLOCKED',
-			    holder_id = NULL,
-			    hold_expires_at = NULL,
-			    updated_at = $2
-			WHERE id = ANY($1);
-		`, slotIDs, now); err != nil {
-			return nil, fmt.Errorf("failed to block overlapping slots: %w", err)
+			UPDATE giki_sports.padel_bookings
+			SET status = 'CANCELLED', cancelled_at = $2, cancelled_by = $3,
+			    cancellation_reason = $4, refund_transaction_id = $5, updated_at = $2
+			WHERE id = $1;
+		`, lb.ID, now, actorID, cancelReason, postResult.TransactionID); err != nil {
+			return nil, 0, fmt.Errorf("failed to cancel booking %s: %w", lb.ID, err)
 		}
+		summaries = append(summaries, CancelledBookingSummary{
+			BookingID: lb.ID, SlotID: lb.SlotID, UserID: lb.UserID,
+			FeePaisa: lb.FeePaisa, RefundTransactionID: postResult.TransactionID,
+		})
+		totalRefund += lb.FeePaisa
 	}
+	return summaries, totalRefund, nil
+}
 
-	// 7. Insert the event reservation row.
+func blockOverlappingSlotsTx(ctx context.Context, tx pgx.Tx, slotIDs []uuid.UUID, now time.Time) error {
+	if len(slotIDs) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE giki_sports.padel_slots
+		SET status = 'BLOCKED', holder_id = NULL, hold_expires_at = NULL, updated_at = $2
+		WHERE id = ANY($1);
+	`, slotIDs, now); err != nil {
+		return fmt.Errorf("failed to block overlapping slots: %w", err)
+	}
+	return nil
+}
+
+func insertScheduledEventTx(ctx context.Context, tx pgx.Tx, input CreateEventInput, facSlug, facName string, actorID uuid.UUID, now time.Time) (*Event, error) {
 	var ev Event
 	var rawStatus string
-	err = tx.QueryRow(ctx, `
+	err := tx.QueryRow(ctx, `
 		INSERT INTO giki_sports.events (
 			facility_id, title, organizer, description,
 			start_time, end_time, status, created_by, created_at, updated_at
-		) VALUES (
-			$1, $2, $3, $4, $5, $6, 'SCHEDULED', $7, $8, $8
-		)
+		) VALUES ($1, $2, $3, $4, $5, $6, 'SCHEDULED', $7, $8, $8)
 		RETURNING id, facility_id, title, organizer, description,
 		          start_time, end_time, status, created_by,
 		          cancelled_by, cancelled_at, cancellation_reason,
 		          created_at, updated_at;
 	`, input.FacilityID, input.Title, input.Organizer, input.Description,
-		input.StartTime.UTC(), input.EndTime.UTC(), audit.ActorID, now.UTC(),
+		input.StartTime.UTC(), input.EndTime.UTC(), actorID, now.UTC(),
 	).Scan(
 		&ev.ID, &ev.FacilityID, &ev.Title, &ev.Organizer, &ev.Description,
 		&ev.StartTime, &ev.EndTime, &rawStatus, &ev.CreatedBy,
@@ -422,40 +455,33 @@ func (r *PostgresRepository) CreateEventWithClashResolution(
 	ev.FacilitySlug = facSlug
 	ev.FacilityName = facName
 	ev.Status = EventStatus(rawStatus)
+	return &ev, nil
+}
 
-	// 8. Record FR-09 audit log atomically inside the same transaction.
+func (r *PostgresRepository) insertEventCreateAuditTx(
+	ctx context.Context,
+	tx pgx.Tx,
+	ev *Event,
+	audit AuditParams,
+	blockedCount int,
+	cancelledSummaries []CancelledBookingSummary,
+	totalRefund int64,
+	now time.Time,
+) error {
 	cancelledBookingIDs := make([]string, 0, len(cancelledSummaries))
 	for _, c := range cancelledSummaries {
 		cancelledBookingIDs = append(cancelledBookingIDs, c.BookingID.String())
 	}
-	auditDetails := map[string]interface{}{
-		"facility_id":           ev.FacilityID.String(),
-		"facility_slug":         facSlug,
-		"title":                 ev.Title,
-		"start_time":            ev.StartTime.UTC().Format(time.RFC3339),
-		"end_time":              ev.EndTime.UTC().Format(time.RFC3339),
-		"blocked_slots":         len(slotIDs),
-		"cancelled_bookings":    cancelledBookingIDs,
-		"total_refunded_paisa":  totalRefund,
-	}
-	if err := r.insertAuditLogTx(ctx, tx, audit, "event.create", ev.ID, auditDetails, now); err != nil {
-		return nil, err
-	}
-
-	if r.beforeCommitHook != nil {
-		r.beforeCommitHook(ctx)
-	}
-
-	if err := tx.Commit(ctx); err != nil {
-		return nil, fmt.Errorf("failed to commit event creation transaction: %w", err)
-	}
-
-	return &CreateEventResult{
-		Event:             &ev,
-		BlockedSlotCount:  len(slotIDs),
-		CancelledBookings: cancelledSummaries,
-		TotalRefundPaisa:  totalRefund,
-	}, nil
+	return r.insertAuditLogTx(ctx, tx, audit, "event.create", ev.ID, map[string]interface{}{
+		"facility_id":          ev.FacilityID.String(),
+		"facility_slug":        ev.FacilitySlug,
+		"title":                ev.Title,
+		"start_time":           ev.StartTime.UTC().Format(time.RFC3339),
+		"end_time":             ev.EndTime.UTC().Format(time.RFC3339),
+		"blocked_slots":        blockedCount,
+		"cancelled_bookings":   cancelledBookingIDs,
+		"total_refunded_paisa": totalRefund,
+	}, now)
 }
 
 // CancelEvent cancels a scheduled event, unblocks overlapping BLOCKED slots back to AVAILABLE,

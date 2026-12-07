@@ -82,7 +82,7 @@ func (r *PostgresRepository) DeleteContent(ctx context.Context, id uuid.UUID, au
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin content delete transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	const deleteSQL = `
 		DELETE FROM giki_sports.content_items

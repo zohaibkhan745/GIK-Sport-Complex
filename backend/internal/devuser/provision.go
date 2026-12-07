@@ -123,16 +123,16 @@ func ReadPasswordInteractive(isTerminal bool, readPasswordFn func() ([]byte, err
 		return "", errors.New("refusing noninteractive input: provision-dev-user requires an interactive terminal for secure password entry")
 	}
 
-	fmt.Fprintf(out, "Enter password for %s: ", email)
+	_, _ = fmt.Fprintf(out, "Enter password for %s: ", email)
 	passBytes, err := readPasswordFn()
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out)
 	if err != nil {
 		return "", fmt.Errorf("failed to read password: %w", err)
 	}
 
-	fmt.Fprint(out, "Confirm password: ")
+	_, _ = fmt.Fprint(out, "Confirm password: ")
 	confirmBytes, err := readPasswordFn()
-	fmt.Fprintln(out)
+	_, _ = fmt.Fprintln(out)
 	if err != nil {
 		return "", fmt.Errorf("failed to read password confirmation: %w", err)
 	}
@@ -204,7 +204,7 @@ func ProvisionUser(ctx context.Context, pool *pgxpool.Pool, email, displayName s
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Step 1: Check if user already exists
 	var (

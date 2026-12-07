@@ -17,8 +17,6 @@ import (
 	"giki-sports-backend/internal/database"
 )
 
-const defaultMigrationsDir = "migrations"
-
 func main() {
 	var dirFlag string
 	flag.StringVar(&dirFlag, "dir", "", "Path to migrations directory (default: searches ./migrations or ../migrations)")
@@ -69,14 +67,14 @@ func main() {
 	if err != nil {
 		log.Fatalf("[FATAL] Database connection failed: %v", err)
 	}
-	defer db.Close()
+	defer func() { _ = db.Close() }()
 
 	// Step 4: Construct shared MigrationRunner with PostgreSQL advisory locking
 	runner, err := database.NewMigrationRunnerFromDir(db, migrationsDir)
 	if err != nil {
 		log.Fatalf("[FATAL] Failed to initialize migration runner: %v", err)
 	}
-	defer runner.Close()
+	defer func() { _ = runner.Close() }()
 
 	log.Printf("Running migration command '%s' with PostgreSQL session advisory locking using directory: %s", command, migrationsDir)
 

@@ -450,7 +450,7 @@ func TestMiddleware_RequireAnyRole(t *testing.T) {
 		})
 		reqAdmin := httptest.NewRequest(http.MethodPost, "/test/cashier", nil)
 		respAdmin, _ := appAdmin.Test(reqAdmin, 2000)
-		defer respAdmin.Body.Close()
+		defer func() { _ = respAdmin.Body.Close() }()
 		if respAdmin.StatusCode != http.StatusForbidden || adminCalled {
 			t.Fatalf("expected 403 when super_admin lacks cashier role, got %d (called=%v)", respAdmin.StatusCode, adminCalled)
 		}

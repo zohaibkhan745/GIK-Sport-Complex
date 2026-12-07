@@ -408,12 +408,7 @@ type CreateScheduleInput struct {
 
 // Validate verifies that the proposed schedule window conforms strictly to data contract rules.
 func (in CreateScheduleInput) Validate() error {
-	return UpdateScheduleInput{
-		DayOfWeek: in.DayOfWeek,
-		StartTime: in.StartTime,
-		EndTime:   in.EndTime,
-		Audience:  in.Audience,
-	}.Validate()
+	return UpdateScheduleInput(in).Validate()
 }
 
 // AuditParams captures actor and network context required for administrative audit logging (FR-09).

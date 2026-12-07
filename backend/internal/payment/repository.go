@@ -147,47 +147,11 @@ func (r *Repository) ProcessCallbackTx(ctx context.Context, verified *VerifiedCa
 		_ = tx.Rollback(ctx)
 	}()
 
-	var intent TopUpIntent
-	var statusStr string
-	err = tx.QueryRow(ctx, `
-		SELECT id, user_id, provider, txn_ref_no, amount_paisa, currency, status,
-		       gateway_rrn, response_code, response_message, wallet_transaction_id,
-		       completed_at, created_at, updated_at
-		FROM giki_sports.payment_topup_intents
-		WHERE txn_ref_no = $1
-		FOR UPDATE;
-	`, verified.TxnRefNo).Scan(
-		&intent.ID,
-		&intent.UserID,
-		&intent.Provider,
-		&intent.TxnRefNo,
-		&intent.AmountPaisa,
-		&intent.Currency,
-		&statusStr,
-		&intent.GatewayRRN,
-		&intent.ResponseCode,
-		&intent.ResponseMessage,
-		&intent.WalletTransactionID,
-		&intent.CompletedAt,
-		&intent.CreatedAt,
-		&intent.UpdatedAt,
-	)
+	intent, err := lockAndValidateIntentTx(ctx, tx, verified)
 	if err != nil {
-		if errors.Is(err, pgx.ErrNoRows) {
-			return nil, ErrIntentNotFound
-		}
-		return nil, fmt.Errorf("failed to lock payment intent: %w", err)
-	}
-	intent.Status = IntentStatus(statusStr)
-
-	if intent.Provider != verified.Provider {
-		return nil, ErrInvalidIntentState
-	}
-	if intent.AmountPaisa != verified.AmountPaisa {
-		return nil, ErrAmountMismatch
+		return nil, err
 	}
 
-	// Idempotent short-circuit for already-settled intents.
 	if intent.Status == IntentStatusSucceeded {
 		if err := tx.Commit(ctx); err != nil {
 			return nil, fmt.Errorf("failed to commit idempotent settled callback: %w", err)
@@ -204,145 +168,162 @@ func (r *Repository) ProcessCallbackTx(ctx context.Context, verified *VerifiedCa
 
 	switch verified.Status {
 	case GatewayStatusPending:
-		if intent.Status == IntentStatusFailed {
-			return nil, ErrInvalidIntentState
-		}
-		if _, err := tx.Exec(ctx, `
-			UPDATE giki_sports.payment_topup_intents
-			SET gateway_rrn = COALESCE(NULLIF($2, ''), gateway_rrn),
-			    response_code = $3,
-			    response_message = $4,
-			    updated_at = now()
-			WHERE id = $1;
-		`, intent.ID, verified.GatewayRRN, verified.ResponseCode, verified.ResponseMessage); err != nil {
-			return nil, fmt.Errorf("failed to update pending payment intent: %w", err)
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("failed to commit pending callback: %w", err)
-		}
-		return &CallbackProcessResult{
-			IntentID:        intent.ID,
-			TxnRefNo:        intent.TxnRefNo,
-			Status:          IntentStatusPending,
-			AmountPaisa:     intent.AmountPaisa,
-			AlreadyCredited: false,
-		}, nil
-
+		return settlePendingOrFailedIntentTx(ctx, tx, intent, verified, false)
 	case GatewayStatusFailed:
-		if intent.Status == IntentStatusPending {
-			if _, err := tx.Exec(ctx, `
-				UPDATE giki_sports.payment_topup_intents
-				SET status = 'FAILED',
-				    gateway_rrn = COALESCE(NULLIF($2, ''), gateway_rrn),
-				    response_code = $3,
-				    response_message = $4,
-				    updated_at = now()
-				WHERE id = $1;
-			`, intent.ID, verified.GatewayRRN, verified.ResponseCode, verified.ResponseMessage); err != nil {
-				return nil, fmt.Errorf("failed to mark payment intent failed: %w", err)
-			}
-		}
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("failed to commit failed callback: %w", err)
-		}
-		return &CallbackProcessResult{
-			IntentID:        intent.ID,
-			TxnRefNo:        intent.TxnRefNo,
-			Status:          IntentStatusFailed,
-			AmountPaisa:     intent.AmountPaisa,
-			AlreadyCredited: false,
-		}, nil
-
+		return settlePendingOrFailedIntentTx(ctx, tx, intent, verified, true)
 	case GatewayStatusSuccess:
-		if intent.Status == IntentStatusFailed {
-			return nil, ErrInvalidIntentState
-		}
-
-		clearingWalletID, err := r.walletSvc.FindOrCreateSystemWalletTx(ctx, tx, jazzCashClearingWalletName, wallet.WalletTypeLiability, intent.Currency)
-		if err != nil {
-			return nil, err
-		}
-		personalWalletID, err := r.walletSvc.FindOrCreatePersonalWalletTx(ctx, tx, intent.UserID)
-		if err != nil {
-			return nil, err
-		}
-
-		postRes, err := r.walletSvc.PostTransactionTx(ctx, tx, wallet.TransferParams{
-			SenderWalletID:   clearingWalletID,
-			ReceiverWalletID: personalWalletID,
-			Amount:           intent.AmountPaisa,
-			Type:             "JAZZCASH_TOPUP",
-			ReferenceID:      "jazzcash:" + intent.TxnRefNo,
-			Description:      fmt.Sprintf("JazzCash wallet top-up (%s)", intent.TxnRefNo),
-		})
-		if err != nil {
-			return nil, err
-		}
-
-		if _, err := tx.Exec(ctx, `
-			UPDATE giki_sports.payment_topup_intents
-			SET status = 'SUCCEEDED',
-			    gateway_rrn = NULLIF($2, ''),
-			    response_code = $3,
-			    response_message = $4,
-			    wallet_transaction_id = $5,
-			    completed_at = COALESCE(completed_at, now()),
-			    updated_at = now()
-			WHERE id = $1;
-		`, intent.ID, verified.GatewayRRN, verified.ResponseCode, verified.ResponseMessage, postRes.TransactionID); err != nil {
-			return nil, fmt.Errorf("failed to mark payment intent succeeded: %w", err)
-		}
-
-		if !postRes.AlreadyPosted {
-			detailsBytes, marshalErr := json.Marshal(map[string]any{
-				"provider":              intent.Provider,
-				"txn_ref_no":            intent.TxnRefNo,
-				"wallet_transaction_id": postRes.TransactionID.String(),
-				"wallet_id":             personalWalletID.String(),
-				"amount_paisa":          intent.AmountPaisa,
-				"currency":              intent.Currency,
-				"gateway_rrn":           verified.GatewayRRN,
-				"response_code":         verified.ResponseCode,
-			})
-			if marshalErr != nil {
-				return nil, fmt.Errorf("failed to marshal payment audit details: %w", marshalErr)
-			}
-
-			var ipVal any
-			if ip := strings.TrimSpace(ipAddress); ip != "" {
-				if len(ip) > 45 {
-					ip = ip[:45]
-				}
-				ipVal = ip
-			}
-			var uaVal any
-			if ua := strings.TrimSpace(userAgent); ua != "" {
-				uaVal = ua
-			}
-
-			if _, err := tx.Exec(ctx, `
-				INSERT INTO giki_sports.audit_logs (actor_id, action, target_type, target_id, details, ip_address, user_agent, status)
-				VALUES ($1, 'payment.jazzcash_credit', 'payment_topup_intent', $2, $3, $4, $5, 'SUCCESS');
-			`, intent.UserID, intent.ID, string(detailsBytes), ipVal, uaVal); err != nil {
-				return nil, fmt.Errorf("failed to record payment credit audit log: %w", err)
-			}
-		}
-
-		if err := tx.Commit(ctx); err != nil {
-			return nil, fmt.Errorf("failed to commit payment credit transaction: %w", err)
-		}
-
-		txID := postRes.TransactionID
-		return &CallbackProcessResult{
-			IntentID:            intent.ID,
-			TxnRefNo:            intent.TxnRefNo,
-			Status:              IntentStatusSucceeded,
-			WalletTransactionID: &txID,
-			AmountPaisa:         intent.AmountPaisa,
-			AlreadyCredited:     postRes.AlreadyPosted,
-		}, nil
-
+		return r.settleSucceededIntentTx(ctx, tx, intent, verified, ipAddress, userAgent)
 	default:
 		return nil, ErrInvalidCallbackPayload
 	}
+}
+
+func lockAndValidateIntentTx(ctx context.Context, tx pgx.Tx, verified *VerifiedCallback) (*TopUpIntent, error) {
+	var intent TopUpIntent
+	var statusStr string
+	err := tx.QueryRow(ctx, `
+		SELECT id, user_id, provider, txn_ref_no, amount_paisa, currency, status,
+		       gateway_rrn, response_code, response_message, wallet_transaction_id,
+		       completed_at, created_at, updated_at
+		FROM giki_sports.payment_topup_intents
+		WHERE txn_ref_no = $1
+		FOR UPDATE;
+	`, verified.TxnRefNo).Scan(
+		&intent.ID, &intent.UserID, &intent.Provider, &intent.TxnRefNo,
+		&intent.AmountPaisa, &intent.Currency, &statusStr, &intent.GatewayRRN,
+		&intent.ResponseCode, &intent.ResponseMessage, &intent.WalletTransactionID,
+		&intent.CompletedAt, &intent.CreatedAt, &intent.UpdatedAt,
+	)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return nil, ErrIntentNotFound
+		}
+		return nil, fmt.Errorf("failed to lock payment intent: %w", err)
+	}
+	intent.Status = IntentStatus(statusStr)
+
+	if intent.Provider != verified.Provider {
+		return nil, ErrInvalidIntentState
+	}
+	if intent.AmountPaisa != verified.AmountPaisa {
+		return nil, ErrAmountMismatch
+	}
+	return &intent, nil
+}
+
+func settlePendingOrFailedIntentTx(ctx context.Context, tx pgx.Tx, intent *TopUpIntent, verified *VerifiedCallback, isFailure bool) (*CallbackProcessResult, error) {
+	targetStatus := IntentStatusPending
+	if isFailure {
+		targetStatus = IntentStatusFailed
+	}
+	if !isFailure && intent.Status == IntentStatusFailed {
+		return nil, ErrInvalidIntentState
+	}
+	if intent.Status == IntentStatusPending {
+		if _, err := tx.Exec(ctx, `
+			UPDATE giki_sports.payment_topup_intents
+			SET status = $2,
+			    gateway_rrn = COALESCE(NULLIF($3, ''), gateway_rrn),
+			    response_code = $4,
+			    response_message = $5,
+			    updated_at = now()
+			WHERE id = $1;
+		`, intent.ID, string(targetStatus), verified.GatewayRRN, verified.ResponseCode, verified.ResponseMessage); err != nil {
+			return nil, fmt.Errorf("failed to update payment intent status %s: %w", targetStatus, err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit %s callback: %w", targetStatus, err)
+	}
+	return &CallbackProcessResult{
+		IntentID:        intent.ID,
+		TxnRefNo:        intent.TxnRefNo,
+		Status:          targetStatus,
+		AmountPaisa:     intent.AmountPaisa,
+		AlreadyCredited: false,
+	}, nil
+}
+
+func (r *Repository) settleSucceededIntentTx(ctx context.Context, tx pgx.Tx, intent *TopUpIntent, verified *VerifiedCallback, ipAddress, userAgent string) (*CallbackProcessResult, error) {
+	if intent.Status == IntentStatusFailed {
+		return nil, ErrInvalidIntentState
+	}
+	clearingWalletID, err := r.walletSvc.FindOrCreateSystemWalletTx(ctx, tx, jazzCashClearingWalletName, wallet.WalletTypeLiability, intent.Currency)
+	if err != nil {
+		return nil, err
+	}
+	personalWalletID, err := r.walletSvc.FindOrCreatePersonalWalletTx(ctx, tx, intent.UserID)
+	if err != nil {
+		return nil, err
+	}
+
+	postRes, err := r.walletSvc.PostTransactionTx(ctx, tx, wallet.TransferParams{
+		SenderWalletID:   clearingWalletID,
+		ReceiverWalletID: personalWalletID,
+		Amount:           intent.AmountPaisa,
+		Type:             "JAZZCASH_TOPUP",
+		ReferenceID:      "jazzcash:" + intent.TxnRefNo,
+		Description:      fmt.Sprintf("JazzCash wallet top-up (%s)", intent.TxnRefNo),
+	})
+	if err != nil {
+		return nil, err
+	}
+
+	if _, err := tx.Exec(ctx, `
+		UPDATE giki_sports.payment_topup_intents
+		SET status = 'SUCCEEDED', gateway_rrn = NULLIF($2, ''), response_code = $3,
+		    response_message = $4, wallet_transaction_id = $5,
+		    completed_at = COALESCE(completed_at, now()), updated_at = now()
+		WHERE id = $1;
+	`, intent.ID, verified.GatewayRRN, verified.ResponseCode, verified.ResponseMessage, postRes.TransactionID); err != nil {
+		return nil, fmt.Errorf("failed to mark payment intent succeeded: %w", err)
+	}
+
+	if !postRes.AlreadyPosted {
+		if err := insertPaymentCreditAuditTx(ctx, tx, intent, verified, personalWalletID, postRes.TransactionID, ipAddress, userAgent); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, fmt.Errorf("failed to commit payment credit transaction: %w", err)
+	}
+
+	txID := postRes.TransactionID
+	return &CallbackProcessResult{
+		IntentID:            intent.ID,
+		TxnRefNo:            intent.TxnRefNo,
+		Status:              IntentStatusSucceeded,
+		WalletTransactionID: &txID,
+		AmountPaisa:         intent.AmountPaisa,
+		AlreadyCredited:     postRes.AlreadyPosted,
+	}, nil
+}
+
+func insertPaymentCreditAuditTx(ctx context.Context, tx pgx.Tx, intent *TopUpIntent, verified *VerifiedCallback, walletID, walletTxID uuid.UUID, ipAddress, userAgent string) error {
+	detailsBytes, err := json.Marshal(map[string]any{
+		"provider": intent.Provider, "txn_ref_no": intent.TxnRefNo,
+		"wallet_transaction_id": walletTxID.String(), "wallet_id": walletID.String(),
+		"amount_paisa": intent.AmountPaisa, "currency": intent.Currency,
+		"gateway_rrn": verified.GatewayRRN, "response_code": verified.ResponseCode,
+	})
+	if err != nil {
+		return fmt.Errorf("failed to marshal payment audit details: %w", err)
+	}
+	var ipVal, uaVal any
+	if ip := strings.TrimSpace(ipAddress); ip != "" {
+		if len(ip) > 45 {
+			ip = ip[:45]
+		}
+		ipVal = ip
+	}
+	if ua := strings.TrimSpace(userAgent); ua != "" {
+		uaVal = ua
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO giki_sports.audit_logs (actor_id, action, target_type, target_id, details, ip_address, user_agent, status)
+		VALUES ($1, 'payment.jazzcash_credit', 'payment_topup_intent', $2, $3, $4, $5, 'SUCCESS');
+	`, intent.UserID, intent.ID, string(detailsBytes), ipVal, uaVal); err != nil {
+		return fmt.Errorf("failed to record payment credit audit log: %w", err)
+	}
+	return nil
 }

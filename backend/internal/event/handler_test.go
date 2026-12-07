@@ -184,7 +184,7 @@ func TestHandler_Events(t *testing.T) {
 		reqUnknown := httptest.NewRequest(http.MethodPost, "/api/admin/events", bytes.NewBufferString(`{"facilityId":"`+facID.String()+`","title":"X","startTime":"2026-12-10T10:00:00Z","endTime":"2026-12-10T12:00:00Z","actorId":"spoof"}`))
 		reqUnknown.Header.Set("Content-Type", "application/json")
 		respUnknown, _ := app.Test(reqUnknown)
-		respUnknown.Body.Close()
+		_ = respUnknown.Body.Close()
 		if respUnknown.StatusCode != http.StatusBadRequest {
 			t.Errorf("expected 400 on unknown field, got %d", respUnknown.StatusCode)
 		}
@@ -193,7 +193,7 @@ func TestHandler_Events(t *testing.T) {
 		reqOverlap := httptest.NewRequest(http.MethodPost, "/api/admin/events", bytes.NewBufferString(`{"facilityId":"`+facID.String()+`","title":"X","startTime":"2026-12-10T10:00:00Z","endTime":"2026-12-10T12:00:00Z"}`))
 		reqOverlap.Header.Set("Content-Type", "application/json")
 		respOverlap, _ := app.Test(reqOverlap)
-		respOverlap.Body.Close()
+		_ = respOverlap.Body.Close()
 		if respOverlap.StatusCode != http.StatusConflict {
 			t.Errorf("expected 409 on event overlap, got %d", respOverlap.StatusCode)
 		}
@@ -204,7 +204,7 @@ func TestHandler_Events(t *testing.T) {
 		reqErr.Header.Set("Content-Type", "application/json")
 		respErr, _ := app.Test(reqErr)
 		bodyErr, _ := io.ReadAll(respErr.Body)
-		respErr.Body.Close()
+		_ = respErr.Body.Close()
 		if respErr.StatusCode != http.StatusInternalServerError {
 			t.Errorf("expected 500, got %d", respErr.StatusCode)
 		}

@@ -124,7 +124,7 @@ func ApplyFixtures(ctx context.Context, pool *pgxpool.Pool, fixtures []FacilityF
 	if err != nil {
 		return nil, fmt.Errorf("failed to begin seed transaction: %w", err)
 	}
-	defer tx.Rollback(ctx)
+	defer func() { _ = tx.Rollback(ctx) }()
 
 	// Verify required tables exist
 	if err := VerifyRequiredSchema(ctx, tx); err != nil {

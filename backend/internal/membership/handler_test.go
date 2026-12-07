@@ -101,7 +101,7 @@ func TestHandler_EmptyListsSerializeAsJSONArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	defer respAdmin.Body.Close()
+	defer func() { _ = respAdmin.Body.Close() }()
 
 	bodyAdmin, _ := io.ReadAll(respAdmin.Body)
 	if strings.TrimSpace(string(bodyAdmin)) != "[]" {
@@ -116,7 +116,7 @@ func TestHandler_EmptyListsSerializeAsJSONArray(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	defer respMe.Body.Close()
+	defer func() { _ = respMe.Body.Close() }()
 
 	var sum SummaryResponse
 	if err := json.NewDecoder(respMe.Body).Decode(&sum); err != nil {
@@ -163,7 +163,7 @@ func TestHandler_PurchasePass_DynamicPlanSupport(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	respCustom.Body.Close()
+	_ = respCustom.Body.Close()
 	if respCustom.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 OK for valid custom plan, got %d", respCustom.StatusCode)
 	}
@@ -175,7 +175,7 @@ func TestHandler_PurchasePass_DynamicPlanSupport(t *testing.T) {
 	reqUnknown := httptest.NewRequest(http.MethodPost, "/api/memberships/purchase", bytes.NewBufferString(`{"planType":"UNKNOWN_PLAN","idempotencyKey":"k2"}`))
 	reqUnknown.Header.Set("Content-Type", "application/json")
 	respUnknown, _ := app.Test(reqUnknown)
-	respUnknown.Body.Close()
+	_ = respUnknown.Body.Close()
 	if respUnknown.StatusCode != http.StatusBadRequest {
 		t.Errorf("expected 400 Bad Request for unknown plan, got %d", respUnknown.StatusCode)
 	}

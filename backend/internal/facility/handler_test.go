@@ -1137,7 +1137,7 @@ func TestHandler_CreateSchedule_EmptyAndOversizedBody(t *testing.T) {
 	reqEmpty := httptest.NewRequest("POST", "/api/facilities/badminton-court/schedules", bytes.NewReader([]byte{}))
 	reqEmpty.Header.Set("Content-Type", "application/json")
 	respEmpty, _ := app.Test(reqEmpty)
-	respEmpty.Body.Close()
+	_ = respEmpty.Body.Close()
 	if respEmpty.StatusCode != fiber.StatusBadRequest {
 		t.Errorf("expected 400 for empty body, got %d", respEmpty.StatusCode)
 	}
@@ -1147,7 +1147,7 @@ func TestHandler_CreateSchedule_EmptyAndOversizedBody(t *testing.T) {
 	reqLarge := httptest.NewRequest("POST", "/api/facilities/badminton-court/schedules", bytes.NewReader(oversized))
 	reqLarge.Header.Set("Content-Type", "application/json")
 	respLarge, _ := app.Test(reqLarge)
-	respLarge.Body.Close()
+	_ = respLarge.Body.Close()
 	if respLarge.StatusCode != fiber.StatusRequestEntityTooLarge {
 		t.Errorf("expected 413 Payload Too Large, got %d", respLarge.StatusCode)
 	}
@@ -1162,7 +1162,7 @@ func TestHandler_CreateSchedule_MalformedAndUnknownFields(t *testing.T) {
 	reqBad := httptest.NewRequest("POST", "/api/facilities/badminton-court/schedules", strings.NewReader(`{"dayOfWeek": 1,`))
 	reqBad.Header.Set("Content-Type", "application/json")
 	respBad, _ := app.Test(reqBad)
-	respBad.Body.Close()
+	_ = respBad.Body.Close()
 	if respBad.StatusCode != fiber.StatusBadRequest {
 		t.Errorf("expected 400 for malformed JSON, got %d", respBad.StatusCode)
 	}
@@ -1177,7 +1177,7 @@ func TestHandler_CreateSchedule_MalformedAndUnknownFields(t *testing.T) {
 	}`))
 	reqUnknown.Header.Set("Content-Type", "application/json")
 	respUnknown, _ := app.Test(reqUnknown)
-	respUnknown.Body.Close()
+	_ = respUnknown.Body.Close()
 	if respUnknown.StatusCode != fiber.StatusBadRequest {
 		t.Errorf("expected 400 for unknown fields, got %d", respUnknown.StatusCode)
 	}
@@ -1186,7 +1186,7 @@ func TestHandler_CreateSchedule_MalformedAndUnknownFields(t *testing.T) {
 	reqExtra := httptest.NewRequest("POST", "/api/facilities/badminton-court/schedules", strings.NewReader(`{"dayOfWeek": 1, "startTime": "09:00:00", "endTime": "12:00:00", "audience": "student"} extra`))
 	reqExtra.Header.Set("Content-Type", "application/json")
 	respExtra, _ := app.Test(reqExtra)
-	respExtra.Body.Close()
+	_ = respExtra.Body.Close()
 	if respExtra.StatusCode != fiber.StatusBadRequest {
 		t.Errorf("expected 400 for extra tokens, got %d", respExtra.StatusCode)
 	}
@@ -1661,7 +1661,7 @@ func TestHandler_CheckEligibility(t *testing.T) {
 
 		req1 := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility?dayOfWeek=1&time=09:00:00", nil)
 		resp1, _ := app.Test(req1)
-		defer resp1.Body.Close()
+		defer func() { _ = resp1.Body.Close() }()
 		if resp1.StatusCode != fiber.StatusOK {
 			t.Fatalf("expected 200, got %d", resp1.StatusCode)
 		}
@@ -1675,7 +1675,7 @@ func TestHandler_CheckEligibility(t *testing.T) {
 
 		req2 := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility?dayOfWeek=1&time=15:00:00", nil)
 		resp2, _ := app.Test(req2)
-		defer resp2.Body.Close()
+		defer func() { _ = resp2.Body.Close() }()
 		var out2 facility.EligibilityResponse
 		_ = json.NewDecoder(resp2.Body).Decode(&out2)
 		if out2.Allowed {
@@ -1690,7 +1690,7 @@ func TestHandler_CheckEligibility(t *testing.T) {
 
 		reqUnauth := httptest.NewRequest("GET", "/api/facilities/padel-court-1/eligibility", nil)
 		respUnauth, _ := app.Test(reqUnauth)
-		respUnauth.Body.Close()
+		_ = respUnauth.Body.Close()
 		if respUnauth.StatusCode != fiber.StatusUnauthorized {
 			t.Fatalf("expected 401 without principal, got %d", respUnauth.StatusCode)
 		}

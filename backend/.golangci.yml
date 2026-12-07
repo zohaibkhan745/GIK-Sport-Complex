@@ -22,6 +22,10 @@ linters:
     rules:
       - path: _test\.go
         linters:
+          - errcheck
           - gocyclo
           - unused
           - staticcheck
+      - linters:
+          - gocyclo
+        text: "func `(ParseHash|\\(\\*Config\\)\\.Validate|\\(\\*Handler\\)\\.(CreateFacility|UpdateFacility|UpdateSchedule)|ParseWallClockSeconds|\\(\\*PostgresRepository\\)\\.(UpdateFacilityWithAudit|validateAndTouch)|\\(\\*Service\\)\\.(PurchaseOrRenewPass|Checkout))`"

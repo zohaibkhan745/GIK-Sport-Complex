@@ -136,7 +136,7 @@ func NewSQLDB(ctx context.Context, cfg config.DatabaseConfig) (*sql.DB, error) {
 	defer cancel()
 
 	if err := db.PingContext(pingCtx); err != nil {
-		db.Close()
+		_ = db.Close()
 		return nil, fmt.Errorf("failed to verify initial connection to database %s on %s:%d: %w",
 			cfg.Name, cfg.Host, cfg.Port, sanitizeError(err, cfg.Password))
 	}

@@ -132,7 +132,7 @@ func TestHandler_Login_Success(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected app.Test error: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		t.Fatalf("expected 200 OK, got %d", resp.StatusCode)
@@ -209,7 +209,7 @@ func TestHandler_Login_PreservesPasswordWhitespace(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected app.Test error: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if fake.lastPasswordInput != rawPasswordWithSpaces {
 		t.Errorf("CRITICAL: Password whitespace was modified! expected %q, got %q",
@@ -247,7 +247,7 @@ func TestHandler_Login_OriginRejection(t *testing.T) {
 			if err != nil {
 				t.Fatalf("unexpected app.Test error: %v", err)
 			}
-			defer resp.Body.Close()
+			defer func() { _ = resp.Body.Close() }()
 
 			if resp.StatusCode != http.StatusForbidden {
 				t.Errorf("expected 403 Forbidden for %q, got %d", tt.originHeader, resp.StatusCode)
@@ -335,7 +335,7 @@ func TestHandler_Login_InvalidCredentials_SetsNoCookie(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected app.Test error: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusUnauthorized {
 		t.Errorf("expected 401 Unauthorized, got %d", resp.StatusCode)
@@ -370,7 +370,7 @@ func TestHandler_Login_InternalErrorRedaction(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected app.Test error: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusInternalServerError {
 		t.Errorf("expected 500, got %d", resp.StatusCode)
@@ -402,7 +402,7 @@ func TestHandler_Login_ConcurrencySaturation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected app.Test error: %v", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusServiceUnavailable {
 		t.Errorf("expected 503 Service Unavailable when saturated, got %d", resp.StatusCode)

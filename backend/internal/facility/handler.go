@@ -676,12 +676,7 @@ func (h *Handler) UpdateSchedule(c *fiber.Ctx) error {
 	}
 
 	// 6. Map to domain input and validate contract rules
-	input := UpdateScheduleInput{
-		DayOfWeek: req.DayOfWeek,
-		StartTime: req.StartTime,
-		EndTime:   req.EndTime,
-		Audience:  req.Audience,
-	}
+	input := UpdateScheduleInput(req)
 	if err := input.Validate(); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
 			Error: err.Error(),
@@ -873,12 +868,7 @@ func (h *Handler) CreateSchedule(c *fiber.Ctx) error {
 	}
 
 	// 5. Map to domain input and validate contract rules
-	input := CreateScheduleInput{
-		DayOfWeek: req.DayOfWeek,
-		StartTime: req.StartTime,
-		EndTime:   req.EndTime,
-		Audience:  req.Audience,
-	}
+	input := CreateScheduleInput(req)
 
 	if err := input.Validate(); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{

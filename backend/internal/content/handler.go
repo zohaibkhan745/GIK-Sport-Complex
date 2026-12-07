@@ -418,11 +418,7 @@ func (h *Handler) UpdateDraft(c *fiber.Ctx) error {
 	}
 
 	// 4. Map to domain input and validate contract rules
-	input := UpdateDraftInput{
-		Title:     req.Title,
-		Content:   req.Content,
-		ImageURLs: req.ImageURLs,
-	}
+	input := UpdateDraftInput(req)
 	if err := input.Validate(); err != nil {
 		return c.Status(fiber.StatusBadRequest).JSON(ErrorResponse{
 			Error: err.Error(),
